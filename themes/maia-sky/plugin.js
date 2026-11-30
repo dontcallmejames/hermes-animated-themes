@@ -874,7 +874,11 @@ function makeSound(kind) {
 
 // ── Backdrop manager ────────────────────────────────────────────────────────
 
-const INTERACTIVE = 'button, a, input, textarea, select, label, summary, [contenteditable], [role="button"], [role="menu"], [role="dialog"], [data-role], [data-slot="composer-root"], [data-slot="composer-dock"], [data-slot="composer-surface"], [data-slot="composer-status-stack"], [data-slot="composer-completion-drawer"], [data-slot="composer-attachments"], [data-slot="composer-rich-input"]'
+// The visible message cards (not their full-width rows, which hold the
+// hover action bar) and the parts of the typing bar. Clicks anywhere else
+// are background clicks.
+const MESSAGE = '[data-slot="aui_assistant-message-content"], [data-slot="aui_user-bubble-actions"], [data-slot="aui_user-message-text"], [data-slot="aui_error-card"], [data-slot="aui_artifact-card"], [data-slot="aui_edit-composer-root"]'
+const INTERACTIVE = `button, a, input, textarea, select, label, summary, [contenteditable], [role="button"], [role="menu"], [role="dialog"], ${MESSAGE}, [data-slot="composer-root"], [data-slot="composer-dock"], [data-slot="composer-surface"], [data-slot="composer-status-stack"], [data-slot="composer-completion-drawer"], [data-slot="composer-attachments"], [data-slot="composer-rich-input"]`
 const MAX_SURFACES = 4
 
 function createBackdrops(onError) {
@@ -987,7 +991,7 @@ function createBackdrops(onError) {
 
     const onMove = ev => {
       const [x, y] = local(ev)
-      engine.hover(x, y, !!ev.target?.closest?.('[data-role]'))
+      engine.hover(x, y, !!ev.target?.closest?.(MESSAGE))
       kick()
     }
 
