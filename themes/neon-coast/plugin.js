@@ -561,6 +561,22 @@ ${scope(name)} [data-slot="aui_assistant-message-content"] h4 {
   font-weight: 400;
   color: var(--nc-edge2);
 }
+/* The display face where it is always seen: the big lettering across an
+   empty chat, and dialog titles. */
+${scope(name)} .wordmark {
+  font-family: ${DISPLAY};
+  font-weight: 400;
+  letter-spacing: 0.03em;
+  color: var(--nc-head);
+  mix-blend-mode: normal;
+  text-shadow: 3px 3px 0 var(--nc-shadow), 0 0 22px var(--nc-glow);
+}
+${scope(name)} [data-slot="dialog-title"] {
+  font-family: ${DISPLAY};
+  font-weight: 400;
+  letter-spacing: 0.02em;
+  color: var(--nc-head);
+}
 ${scope(name)} [data-slot="aui_user-message-text"]::before {
   content: '\\25B8';
   color: var(--nc-edge);
