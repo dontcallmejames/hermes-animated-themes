@@ -1,0 +1,877 @@
+/**
+ * Digital Rain for Hermes Desktop.
+ *
+ * A Hermes port of github.com/dontcallmejames/claude-digital-rain: falling
+ * columns of glyphs behind the conversation, drawn live on the GPU. Hover
+ * brings up the glyphs between the drops; a click on the background sends a
+ * ripple and a burst of fast drops.
+ *
+ * Four themes, each with a light and a dark face, so the app's own
+ * Light / Dark / System switch picks the look:
+ *   digital-rain          white room (light)      / green rain (dark)
+ *   digital-rain-paper    warm grey paper (light) / night paper (dark)
+ *   digital-rain-sepia    sepia paper (light)     / sepia night (dark)
+ *   digital-rain-slate    slate paper (light)     / slate night (dark)
+ *
+ * Plain ESM, loaded uncompiled. Built from src/ by build.py, which inlines
+ * the shader. Edit src/, not plugin.js.
+ */
+
+import { Codicon, host, PALETTE_AREA, requestTheme, THEMES_AREA, TITLEBAR_AREAS, Tip, useTheme, atom, useValue } from '@hermes/plugin-sdk'
+import { useEffect } from 'react'
+import { jsx } from 'react/jsx-runtime'
+
+const ID = 'digital-rain'
+const VERSION = '0.1.0'
+
+// ENGINE-BEGIN
+const FRAG = `__FRAG__`
+
+const VERT = '#version 300 es\nin vec2 p;\nvoid main() { gl_Position = vec4(p, 0.0, 1.0); }'
+
+/** One WebGL2 full-screen pass on `canvas`. Returns null where WebGL2 is unavailable. */
+function makeEngine(canvas, frag) {
+  const gl = canvas.getContext('webgl2', {
+    alpha: false,
+    antialias: false,
+    depth: false,
+    stencil: false,
+    powerPreference: 'low-power',
+    preserveDrawingBuffer: false
+  })
+
+  if (!gl) {
+    return null
+  }
+
+  const compile = (type, text) => {
+    const s = gl.createShader(type)
+    gl.shaderSource(s, text)
+    gl.compileShader(s)
+
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
+      const log = gl.getShaderInfoLog(s)
+      gl.deleteShader(s)
+      throw new Error(log || 'shader compile failed')
+    }
+
+    return s
+  }
+
+  const prog = gl.createProgram()
+  gl.attachShader(prog, compile(gl.VERTEX_SHADER, VERT))
+  gl.attachShader(prog, compile(gl.FRAGMENT_SHADER, frag))
+  gl.bindAttribLocation(prog, 0, 'p')
+  gl.linkProgram(prog)
+
+  if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
+    throw new Error(gl.getProgramInfoLog(prog) || 'shader link failed')
+  }
+
+  const buf = gl.createBuffer()
+  gl.bindBuffer(gl.ARRAY_BUFFER, buf)
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW)
+  gl.enableVertexAttribArray(0)
+  gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0)
+  gl.useProgram(prog)
+
+  const locs = new Map()
+  const u = name => {
+    if (!locs.has(name)) {
+      locs.set(name, gl.getUniformLocation(prog, name))
+    }
+
+    return locs.get(name)
+  }
+
+  const st = { w: 1, h: 1, dpr: 1, hx: -1e5, hy: -1e5, presence: 0, target: 0, over: 0, presses: [] }
+  const pressBuf = new Float32Array(16)
+
+  return {
+    resize(w, h, dpr) {
+      st.w = Math.max(1, w)
+      st.h = Math.max(1, h)
+      st.dpr = dpr
+      canvas.width = Math.max(1, Math.round(st.w * dpr))
+      canvas.height = Math.max(1, Math.round(st.h * dpr))
+      gl.viewport(0, 0, canvas.width, canvas.height)
+    },
+    /** Pointer position in CSS px, y measured UP from the bottom edge. */
+    hover(x, y, over) {
+      st.hx = x
+      st.hy = y
+      st.target = 1
+      st.over = over ? 1 : 0
+    },
+    leave() {
+      st.target = 0
+    },
+    press(x, y, now) {
+      st.presses.unshift({ x, y, t: now })
+      st.presses.length = Math.min(st.presses.length, 4)
+    },
+    /** True while hover glow or a press is still settling (keeps a still frame animating briefly). */
+    settling(now) {
+      return Math.abs(st.target - st.presence) > 0.003 || st.presses.some(p => now - p.t < 1.6)
+    },
+    draw(now, dt, time, uniforms) {
+      // The hover glow rises in about a third of a second and falls in about one.
+      const rate = st.target > st.presence ? 3 : 1
+      st.presence += (st.target - st.presence) * (1 - Math.exp(-dt * rate))
+
+      gl.uniform2f(u('uSize'), st.w, st.h)
+      gl.uniform1f(u('uDpr'), st.dpr)
+      gl.uniform1f(u('uTime'), time)
+      gl.uniform3f(u('uHover'), st.hx, st.hy, st.presence)
+      gl.uniform1f(u('uOver'), st.over)
+
+      for (let i = 0; i < 4; i++) {
+        const p = st.presses[i]
+        pressBuf.set(p ? [p.x, p.y, now - p.t, now - p.t < 2 ? 1 : 0] : [0, 0, 99, 0], i * 4)
+      }
+
+      gl.uniform4fv(u('uPress'), pressBuf)
+
+      for (const [k, v] of Object.entries(uniforms)) {
+        gl.uniform1f(u(k), v)
+      }
+
+      gl.drawArrays(gl.TRIANGLES, 0, 3)
+    },
+    destroy() {
+      gl.getExtension('WEBGL_lose_context')?.loseContext()
+    }
+  }
+}
+// ENGINE-END
+
+// ── Looks ───────────────────────────────────────────────────────────────────
+
+const LOOKS = {
+  'digital-rain': { paper: 0, tone: 0 },
+  'digital-rain-paper': { paper: 1, tone: 0 },
+  'digital-rain-sepia': { paper: 1, tone: 1 },
+  'digital-rain-slate': { paper: 1, tone: 2 }
+}
+
+const MONO = '"JetBrains Mono", "Cascadia Mono", Consolas, ui-monospace, monospace'
+const SERIF = '"Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif'
+
+/** A full DesktopThemeColors palette from a few anchors. */
+function palette(a) {
+  return {
+    background: a.bg,
+    foreground: a.text,
+    card: a.surface2,
+    cardForeground: a.text,
+    muted: a.surface1,
+    mutedForeground: a.muted,
+    popover: a.surface2,
+    popoverForeground: a.text,
+    primary: a.accent,
+    primaryForeground: a.onAccent,
+    secondary: a.surface3,
+    secondaryForeground: a.secondary,
+    accent: a.surface3,
+    accentForeground: a.text,
+    border: a.border,
+    input: a.border,
+    ring: a.accent,
+    midground: a.accent,
+    destructive: a.danger,
+    destructiveForeground: a.onAccent,
+    sidebarBackground: a.sidebar,
+    sidebarBorder: a.border,
+    userBubble: a.userBg,
+    userBubbleBorder: a.userBorder
+  }
+}
+
+const RAIN_DARK = palette({
+  bg: '#020604',
+  surface1: '#06100a',
+  surface2: '#09160e',
+  surface3: '#0c1c12',
+  sidebar: '#010402',
+  text: '#d2f7da',
+  secondary: '#9fdcb0',
+  muted: '#71b886',
+  accent: '#22e05a',
+  onAccent: '#020604',
+  danger: '#ff3b3b',
+  border: '#163a22',
+  userBg: '#062010',
+  userBorder: '#1d6b38'
+})
+
+const RAIN_LIGHT = palette({
+  bg: '#e9eeea',
+  surface1: '#f1f5f2',
+  surface2: '#f8faf8',
+  surface3: '#dfe8e2',
+  sidebar: '#e1e8e3',
+  text: '#0b1a10',
+  secondary: '#2c4634',
+  muted: '#4c6555',
+  accent: '#0a7a34',
+  onAccent: '#f8faf8',
+  danger: '#c62828',
+  border: '#c3d1c7',
+  userBg: '#e3f3e8',
+  userBorder: '#9fcfb0'
+})
+
+const TONES = {
+  paper: {
+    label: 'Digital Rain Paper',
+    day: { bg: '#e4e0d6', surface1: '#ebe8df', surface2: '#f3f1ea', surface3: '#dedad0', sidebar: '#dcd8cd', text: '#1f2622', secondary: '#434b45', muted: '#5c645e', accent: '#3f7a55', onAccent: '#f3f1ea', danger: '#a8453b', border: '#cdc8bb', userBg: '#e2e7df', userBorder: '#b5c2b4' },
+    night: { bg: '#1a1a18', surface1: '#21211e', surface2: '#282825', surface3: '#2f2f2b', sidebar: '#161614', text: '#e2dfd6', secondary: '#bdb9ae', muted: '#9e9a8f', accent: '#8fc29c', onAccent: '#1a1a18', danger: '#d9776c', border: '#3a3a35', userBg: '#25302a', userBorder: '#46574b' },
+    msg: { dayCard: '#f5f2eb', nightCard: '#22221f' }
+  },
+  sepia: {
+    label: 'Digital Rain Paper, Sepia',
+    day: { bg: '#e6dcc6', surface1: '#ede5d2', surface2: '#f5efe1', surface3: '#e0d5bd', sidebar: '#ddd2b9', text: '#2a2118', secondary: '#4d4033', muted: '#66594a', accent: '#5a7a3c', onAccent: '#f5efe1', danger: '#a5452f', border: '#d0c3a6', userBg: '#e4e2cb', userBorder: '#c2bc95' },
+    night: { bg: '#1d1914', surface1: '#241f19', surface2: '#2b251e', surface3: '#322b23', sidebar: '#191510', text: '#e9e0cf', secondary: '#c4b8a3', muted: '#a59984', accent: '#a9bf80', onAccent: '#1d1914', danger: '#d98b70', border: '#3d352a', userBg: '#2a2a1e', userBorder: '#545238' },
+    msg: { dayCard: '#f7f1e3', nightCard: '#26211b' }
+  },
+  slate: {
+    label: 'Digital Rain Paper, Slate',
+    day: { bg: '#dde2e5', surface1: '#e5e9ec', surface2: '#eff2f4', surface3: '#d6dce0', sidebar: '#d4dade', text: '#1b2228', secondary: '#3d4750', muted: '#56616a', accent: '#2f7768', onAccent: '#eff2f4', danger: '#a54848', border: '#c3cbd1', userBg: '#dde8e4', userBorder: '#a9c4bc' },
+    night: { bg: '#171a1d', surface1: '#1d2125', surface2: '#24282c', surface3: '#2a2f34', sidebar: '#131619', text: '#dde3e7', secondary: '#b6bec5', muted: '#969fa7', accent: '#7cc0b0', onAccent: '#171a1d', danger: '#d77b7b', border: '#343a40', userBg: '#1f2b2a', userBorder: '#3f5552' },
+    msg: { dayCard: '#f2f5f6', nightCard: '#1f2327' }
+  }
+}
+
+const scope = name => `:root[data-hermes-theme="${name}"]`
+
+/** CSS shared by every look: the chat floor goes clear so the backdrop shows. */
+const clearFloor = name => `
+${scope(name)} [data-chat-surface] [data-slot="composer-bounds"] { background: transparent; }
+${scope(name)} [data-chat-surface] { --ui-chat-surface-background: transparent; }
+${scope(name)} [data-chat-surface] [data-glass-raised],
+${scope(name)} [data-chat-surface] [data-glass-opaque] { --ui-chat-surface-background: var(--dr-floor); }
+/* Hide the built-in statue backdrop (core Chat Backdrop setting) only under these themes. */
+${scope(name)} [data-chat-surface] > div[aria-hidden]:has(> img[src*="filler-bg"]),
+${scope(name)} [data-chat-surface] img[src*="filler-bg"] { display: none !important; }
+`
+
+/** Corner brackets drawn as four thin gradient bars, two corners. */
+const brackets = (len, weight) => `
+    linear-gradient(var(--dr-accent), var(--dr-accent)) top left / ${len}px ${weight}px no-repeat,
+    linear-gradient(var(--dr-accent), var(--dr-accent)) top left / ${weight}px ${len}px no-repeat,
+    linear-gradient(var(--dr-accent), var(--dr-accent)) bottom right / ${len}px ${weight}px no-repeat,
+    linear-gradient(var(--dr-accent), var(--dr-accent)) bottom right / ${weight}px ${len}px no-repeat`
+
+// Green rain and the white room: replies are readouts on smoked glass with
+// glowing corner brackets; the person's lines are operator input with a caret.
+const RAIN_CSS = `
+${clearFloor('digital-rain')}
+${scope('digital-rain')}[data-hermes-mode="dark"] { --dr-accent: #22e05a; --dr-panel: rgba(3, 10, 5, 0.8); --dr-rule: #163a22; --dr-glow: rgba(0, 255, 85, 0.13); --dr-floor: #020604; }
+${scope('digital-rain')}[data-hermes-mode="light"] { --dr-accent: #0a7a34; --dr-panel: rgba(253, 254, 253, 0.86); --dr-rule: #c3d1c7; --dr-glow: rgba(10, 122, 52, 0.08); --dr-floor: #e9eeea; }
+${scope('digital-rain')} [data-slot="aui_assistant-message-content"] {
+  padding: 14px 18px;
+  font-family: ${MONO};
+  font-size: 0.94em;
+  border: 1px solid var(--dr-rule);
+  box-shadow: 0 0 18px var(--dr-glow);
+  background: ${brackets(13, 1.5)}, var(--dr-panel);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+}
+${scope('digital-rain')} [data-slot="aui_assistant-message-content"] :is(h1, h2, h3, h4) {
+  font-family: ${MONO};
+  letter-spacing: 0.08em;
+  color: var(--dr-accent);
+}
+${scope('digital-rain')} [data-slot="aui_user-message-text"] { font-family: ${MONO}; }
+${scope('digital-rain')} [data-slot="aui_user-message-text"]::before {
+  content: '>';
+  color: var(--dr-accent);
+  font-weight: 700;
+  margin-right: 0.6em;
+}
+`
+
+// Paper: replies are paper cards set in a bookish serif with ink brackets;
+// the person's lines stay operator input in monospace.
+const paperCss = (name, tone) => `
+${clearFloor(name)}
+${scope(name)}[data-hermes-mode="light"] { --dr-accent: ${tone.day.accent}; --dr-card: ${tone.msg.dayCard}; --dr-rule: ${tone.day.border}; --dr-shadow: rgba(42, 34, 20, 0.1); --dr-floor: ${tone.day.bg}; }
+${scope(name)}[data-hermes-mode="dark"] { --dr-accent: ${tone.night.accent}; --dr-card: ${tone.msg.nightCard}; --dr-rule: ${tone.night.border}; --dr-shadow: rgba(0, 0, 0, 0.3); --dr-floor: ${tone.night.bg}; }
+${scope(name)} [data-slot="aui_assistant-message-content"] {
+  padding: 16px 20px;
+  font-family: ${SERIF};
+  font-size: 1.06em;
+  line-height: 1.6;
+  border: 1px solid var(--dr-rule);
+  box-shadow: 0 1px 3px var(--dr-shadow);
+  background: ${brackets(11, 1.2)}, var(--dr-card);
+}
+${scope(name)} [data-slot="aui_assistant-message-content"] :is(h1, h2, h3, h4) {
+  font-family: ${MONO};
+  letter-spacing: 0.06em;
+  color: var(--dr-accent);
+}
+${scope(name)} [data-slot="aui_user-message-text"] { font-family: ${MONO}; }
+${scope(name)} [data-slot="aui_user-message-text"]::before {
+  content: '>';
+  color: var(--dr-accent);
+  font-weight: 700;
+  margin-right: 0.6em;
+}
+`
+
+const THEMES = [
+  {
+    name: 'digital-rain',
+    label: 'Digital Rain',
+    description: 'Green rain on black glass by night, the white room by day',
+    colors: RAIN_LIGHT,
+    darkColors: RAIN_DARK,
+    typography: { fontMono: MONO },
+    customCSS: RAIN_CSS
+  },
+  ...['paper', 'sepia', 'slate'].map(key => {
+    const tone = TONES[key]
+    const name = key === 'paper' ? 'digital-rain-paper' : `digital-rain-${key}`
+
+    return {
+      name,
+      label: tone.label,
+      description: 'The rain as e-ink: paper by day, night paper in dark mode',
+      colors: palette(tone.day),
+      darkColors: palette(tone.night),
+      typography: { fontMono: MONO },
+      customCSS: paperCss(name, tone)
+    }
+  })
+]
+
+// ── Sound: off until switched on from the titlebar ─────────────────────────
+
+const NOTE = { G5: 783.99, A4: 440, C5: 523.25, D5: 587.33, E5: 659.25, A5: 880, C6: 1046.5, E6: 1318.51 }
+
+function makeSound(paper) {
+  const AC = window.AudioContext || window.webkitAudioContext
+
+  if (!AC) {
+    return null
+  }
+
+  const ac = new AC()
+  const master = ac.createGain()
+  master.gain.value = 0
+  master.connect(ac.destination)
+  master.gain.linearRampToValueAtTime(0.9, ac.currentTime + 1.5)
+
+  const noise = ac.createBuffer(1, ac.sampleRate * 2, ac.sampleRate)
+  const data = noise.getChannelData(0)
+  let b = 0
+
+  for (let i = 0; i < data.length; i++) {
+    // A gently low-passed white noise: close enough to pink for room tone.
+    b = 0.97 * b + 0.03 * (Math.random() * 2 - 1)
+    data[i] = b * 6
+  }
+
+  const stops = []
+  const timers = []
+
+  const drone = (type, hz, gain, filterHz) => {
+    const o = ac.createOscillator()
+    o.type = type
+    o.frequency.value = hz
+    const g = ac.createGain()
+    g.gain.value = gain
+    let node = o
+
+    if (filterHz) {
+      const f = ac.createBiquadFilter()
+      f.type = 'lowpass'
+      f.frequency.value = filterHz
+      o.connect(f)
+      node = f
+    }
+
+    node.connect(g)
+    g.connect(master)
+    o.start()
+    stops.push(() => o.stop())
+
+    return g
+  }
+
+  const burst = (type, hz, gain, dur) => {
+    const src = ac.createBufferSource()
+    src.buffer = noise
+    const f = ac.createBiquadFilter()
+    f.type = type
+    f.frequency.value = hz
+    const g = ac.createGain()
+    const t = ac.currentTime
+    g.gain.setValueAtTime(gain, t)
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur)
+    src.connect(f)
+    f.connect(g)
+    g.connect(master)
+    src.start(t, Math.random() * 1.5, dur + 0.05)
+  }
+
+  const tone = (type, hz, gain, release, glide = 0) => {
+    const o = ac.createOscillator()
+    o.type = type
+    const t = ac.currentTime
+    o.frequency.setValueAtTime(hz, t)
+
+    if (glide) {
+      o.frequency.exponentialRampToValueAtTime(hz * Math.pow(2, glide / 12), t + release)
+    }
+
+    const f = ac.createBiquadFilter()
+    f.type = 'lowpass'
+    f.frequency.value = 2600
+    const g = ac.createGain()
+    g.gain.setValueAtTime(0.0001, t)
+    g.gain.exponentialRampToValueAtTime(gain, t + 0.004)
+    g.gain.exponentialRampToValueAtTime(0.0001, t + release)
+    o.connect(f)
+    f.connect(g)
+    g.connect(master)
+    o.start(t)
+    o.stop(t + release + 0.05)
+  }
+
+  const scatter = (perSecond, fn) => {
+    const next = () => {
+      timers.push(setTimeout(() => {
+        fn()
+        next()
+      }, (-Math.log(1 - Math.random()) / perSecond) * 1000))
+    }
+    next()
+  }
+
+  if (paper) {
+    // A hush of room tone, the odd soft tick, a rare rounded note.
+    const src = ac.createBufferSource()
+    src.buffer = noise
+    src.loop = true
+    const f = ac.createBiquadFilter()
+    f.type = 'lowpass'
+    f.frequency.value = 900
+    const g = ac.createGain()
+    g.gain.value = 0.02
+    src.connect(f)
+    f.connect(g)
+    g.connect(master)
+    src.start()
+    stops.push(() => src.stop())
+    scatter(0.6, () => burst('bandpass', 2500, 0.02, 0.03))
+    scatter(0.05, () => tone('sine', [NOTE.A4, NOTE.C5, NOTE.E5, NOTE.G5][Math.floor(Math.random() * 4)], 0.03, 0.8))
+  } else {
+    // A machine room through a wall: low hum, faint whine, data ticks, far blips.
+    drone('sawtooth', 55, 0.05, 260)
+    drone('sawtooth', 82.41, 0.04, 320)
+    drone('sine', NOTE.E6, 0.006)
+    scatter(2, () => burst('highpass', 4000, 0.03, 0.03))
+    scatter(0.15, () => tone('square', [NOTE.A5, NOTE.C6, NOTE.E6, NOTE.G5][Math.floor(Math.random() * 4)], 0.02, 0.06))
+  }
+
+  return {
+    paper,
+    click() {
+      const notes = [NOTE.A4, NOTE.C5, NOTE.D5, NOTE.E5, NOTE.G5, NOTE.A5]
+      tone('sine', notes[Math.floor(Math.random() * notes.length)], paper ? 0.12 : 0.16, paper ? 0.1 : 0.09, paper ? 0 : -5)
+    },
+    resume() {
+      if (ac.state === 'suspended') {
+        ac.resume()
+      }
+    },
+    close() {
+      timers.forEach(clearTimeout)
+      master.gain.linearRampToValueAtTime(0, ac.currentTime + 0.3)
+      setTimeout(() => {
+        stops.forEach(stop => {
+          try {
+            stop()
+          } catch {}
+        })
+        ac.close()
+      }, 400)
+    }
+  }
+}
+
+// ── Backdrop manager ────────────────────────────────────────────────────────
+
+const INTERACTIVE = 'button, a, input, textarea, select, label, summary, [contenteditable], [role="button"], [role="menu"], [role="dialog"], [data-role], [data-slot^="composer-"], [data-slot^="aui_composer"]'
+const MAX_SURFACES = 4
+
+function createBackdrops(onError) {
+  const entries = new Map() // surface -> entry
+  const reduce = window.matchMedia('(prefers-reduced-motion: reduce)')
+  const start = performance.now()
+  let look = null
+  let day = 0
+  let raf = 0
+  let last = 0
+  let failed = false
+  let sound = null
+  let soundOn = false
+
+  const clock = () => (performance.now() - start) / 1000
+
+  const uniforms = () => ({ uDay: day, uPaper: look.paper, uTone: look.tone })
+
+  const drawAll = (force = false) => {
+    const now = clock()
+    const dt = Math.min(0.1, now - last || 0.033)
+    last = now
+    const time = reduce.matches ? 37 : now + 400
+
+    for (const e of entries.values()) {
+      if (force || !reduce.matches || e.engine.settling(now) || e.dirty) {
+        e.engine.draw(now, dt, time, uniforms())
+        e.dirty = false
+      }
+    }
+  }
+
+  const loop = () => {
+    raf = 0
+
+    if (!look || entries.size === 0 || document.hidden) {
+      return
+    }
+
+    const now = clock()
+    // 30 fps is plenty for rain that moves a cell at a time.
+    if (now - last >= 1 / 31) {
+      drawAll()
+    }
+
+    const still = reduce.matches && ![...entries.values()].some(e => e.engine.settling(now))
+
+    if (!still) {
+      raf = requestAnimationFrame(loop)
+    }
+  }
+
+  const kick = () => {
+    if (!raf && look && entries.size) {
+      raf = requestAnimationFrame(loop)
+    }
+  }
+
+  const attach = surface => {
+    const canvas = document.createElement('canvas')
+    canvas.dataset.digitalRain = VERSION
+    canvas.setAttribute('aria-hidden', 'true')
+    Object.assign(canvas.style, {
+      position: 'absolute',
+      inset: '0',
+      width: '100%',
+      height: '100%',
+      zIndex: '-1',
+      pointerEvents: 'none',
+      display: 'block'
+    })
+
+    let engine
+
+    try {
+      engine = makeEngine(canvas, FRAG)
+    } catch (err) {
+      failed = true
+      onError(err)
+
+      return null
+    }
+
+    if (!engine) {
+      failed = true
+      onError(new Error('WebGL2 is not available'))
+
+      return null
+    }
+
+    surface.prepend(canvas)
+
+    const entry = { canvas, engine, dirty: true }
+
+    const fit = () => {
+      const r = surface.getBoundingClientRect()
+      engine.resize(r.width, r.height, Math.min(window.devicePixelRatio || 1, 1.5))
+      entry.dirty = true
+      kick()
+      if (reduce.matches) {
+        drawAll(true)
+      }
+    }
+
+    const local = ev => {
+      const r = surface.getBoundingClientRect()
+
+      return [ev.clientX - r.left, r.bottom - ev.clientY]
+    }
+
+    const onMove = ev => {
+      const [x, y] = local(ev)
+      engine.hover(x, y, !!ev.target?.closest?.('[data-role]'))
+      kick()
+    }
+
+    const onLeave = () => {
+      engine.leave()
+      kick()
+    }
+
+    const onDown = ev => {
+      if (ev.button !== 0 || ev.target?.closest?.(INTERACTIVE)) {
+        return
+      }
+
+      const [x, y] = local(ev)
+      engine.press(x, y, clock())
+      sound?.resume()
+      sound?.click()
+      kick()
+    }
+
+    const ro = new ResizeObserver(fit)
+    ro.observe(surface)
+    surface.addEventListener('pointermove', onMove, { passive: true })
+    surface.addEventListener('pointerleave', onLeave, { passive: true })
+    surface.addEventListener('pointerdown', onDown, { passive: true })
+    fit()
+
+    entry.dispose = () => {
+      ro.disconnect()
+      surface.removeEventListener('pointermove', onMove)
+      surface.removeEventListener('pointerleave', onLeave)
+      surface.removeEventListener('pointerdown', onDown)
+      engine.destroy()
+      canvas.remove()
+    }
+
+    return entry
+  }
+
+  const teardown = () => {
+    for (const e of entries.values()) {
+      e.dispose()
+    }
+
+    entries.clear()
+  }
+
+  const setSound = on => {
+    soundOn = on
+    const wantPaper = !!look?.paper
+
+    if (sound && (!on || !look || sound.paper !== wantPaper)) {
+      sound.close()
+      sound = null
+    }
+
+    if (on && look && !sound) {
+      sound = makeSound(wantPaper)
+    }
+  }
+
+  const sync = () => {
+    const root = document.documentElement
+    const next = LOOKS[root.dataset.hermesTheme] || null
+    const nextDay = root.dataset.hermesMode === 'light' ? 1 : 0
+
+    if (!next) {
+      if (look) {
+        look = null
+        teardown()
+        sound?.close()
+        sound = null
+      }
+
+      return
+    }
+
+    const changed = next !== look || nextDay !== day
+    look = next
+    day = nextDay
+
+    if (failed) {
+      return
+    }
+
+    for (const [surface, e] of entries) {
+      if (!surface.isConnected || !e.canvas.isConnected) {
+        e.dispose()
+        entries.delete(surface)
+      }
+    }
+
+    const surfaces = [...document.querySelectorAll('[data-chat-surface]')].slice(0, MAX_SURFACES)
+
+    for (const surface of surfaces) {
+      if (!entries.has(surface)) {
+        const entry = attach(surface)
+
+        if (entry) {
+          entries.set(surface, entry)
+        }
+      }
+    }
+
+    if (changed) {
+      for (const e of entries.values()) {
+        e.dirty = true
+      }
+
+      if (soundOn) {
+        setSound(true)
+      }
+      drawAll(true)
+    }
+
+    kick()
+  }
+
+  const onVisible = () => kick()
+  const onMotion = () => {
+    drawAll(true)
+    kick()
+  }
+
+  document.addEventListener('visibilitychange', onVisible)
+  reduce.addEventListener?.('change', onMotion)
+  const timer = setInterval(sync, 500)
+  sync()
+
+  return {
+    active: () => !!look,
+    setSound,
+    dispose() {
+      clearInterval(timer)
+      document.removeEventListener('visibilitychange', onVisible)
+      reduce.removeEventListener?.('change', onMotion)
+      cancelAnimationFrame(raf)
+      teardown()
+      sound?.close()
+      sound = null
+    }
+  }
+}
+
+// ── Titlebar control: the speaker, and the light/dark half of a look switch ─
+
+const $pendingMode = atom(null)
+const $soundOn = atom(false)
+let backdrops = null
+let storage = null
+
+function TitlebarControl() {
+  const { themeName, setMode } = useTheme()
+  const pending = useValue($pendingMode)
+  const soundOn = useValue($soundOn)
+  const active = !!LOOKS[themeName]
+
+  useEffect(() => {
+    if (pending && active) {
+      setMode(pending)
+      $pendingMode.set(null)
+    }
+  }, [pending, active, setMode])
+
+  if (!active) {
+    return null
+  }
+
+  const toggle = () => {
+    const next = !$soundOn.get()
+    $soundOn.set(next)
+    storage?.set('sound', next)
+    backdrops?.setSound(next)
+  }
+
+  return jsx(Tip, {
+    label: soundOn ? 'Digital Rain: sound on' : 'Digital Rain: sound off',
+    children: jsx('button', {
+      type: 'button',
+      'aria-label': soundOn ? 'Turn Digital Rain sound off' : 'Turn Digital Rain sound on',
+      'aria-pressed': soundOn,
+      className: 'inline-flex size-7 items-center justify-center rounded-md text-(--ui-text-tertiary) transition-colors hover:bg-(--chrome-action-hover) hover:text-foreground',
+      onClick: toggle,
+      children: jsx(Codicon, { name: soundOn ? 'unmute' : 'mute' })
+    })
+  })
+}
+
+const PALETTE_LOOKS = [
+  ['green', 'Green rain', 'digital-rain', 'dark'],
+  ['white', 'The white room', 'digital-rain', 'light'],
+  ['rain-auto', 'Rain, following the system', 'digital-rain', 'system'],
+  ['paper', 'Paper (warm grey)', 'digital-rain-paper', 'light'],
+  ['sepia', 'Paper (sepia)', 'digital-rain-sepia', 'light'],
+  ['slate', 'Paper (slate)', 'digital-rain-slate', 'light'],
+  ['night', 'Night paper (keeps your tone)', null, 'dark'],
+  ['paper-auto', 'Paper, following the system', null, 'system']
+]
+
+export default {
+  id: ID,
+  name: 'Digital Rain',
+  register(ctx) {
+    storage = ctx.storage
+
+    for (const theme of THEMES) {
+      ctx.register({ id: theme.name, area: THEMES_AREA, data: theme })
+    }
+
+    backdrops = createBackdrops(err => {
+      host.notify?.({ kind: 'error', message: `Digital Rain could not start its backdrop: ${err?.message || err}` })
+    })
+    ctx.onDispose(() => {
+      backdrops?.dispose()
+      backdrops = null
+    })
+
+    Promise.resolve(ctx.storage.get('sound')).then(on => {
+      if (on) {
+        $soundOn.set(true)
+        backdrops?.setSound(true)
+      }
+    })
+
+    ctx.register({ id: 'control', area: TITLEBAR_AREAS.right, order: 900, render: () => jsx(TitlebarControl, {}) })
+
+    for (const [id, label, theme, mode] of PALETTE_LOOKS) {
+      ctx.register({
+        id: `look-${id}`,
+        area: PALETTE_AREA,
+        data: {
+          id: `look-${id}`,
+          label: `Digital Rain: ${label}`,
+          keywords: ['digital rain', 'theme', 'matrix', 'paper', 'look', id],
+          run: () => {
+            let name = theme
+
+            if (!name) {
+              // Night paper / paper auto keep whichever paper tone is showing.
+              const current = document.documentElement.dataset.hermesTheme
+              name = LOOKS[current]?.paper ? current : 'digital-rain-paper'
+            }
+
+            if (!requestTheme(name)) {
+              host.notify?.({ kind: 'error', message: `Digital Rain: the ${name} theme is not registered.` })
+
+              return
+            }
+
+            $pendingMode.set(mode)
+          }
+        }
+      })
+    }
+  }
+}
