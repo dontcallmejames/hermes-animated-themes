@@ -16,7 +16,7 @@ Two themes, each with a light face and a dark face. Pick the theme in **Settings
 ## Playing with it
 
 - **Hover** over the background for a little heat shimmer and a glow, and the skyline's neon brightens near your pointer.
-- **Click** the background: a red-and-blue police light sweeps round from where you clicked, then fades.
+- **Click** the background: patrol lights wash over the whole window, red from the lower left and blue from the lower right, as if a car had pulled up behind you. They fade after a few seconds.
 - **Sound**: the speaker button in the titlebar gives surf on the sand under a slow synth pad. It's off until you turn it on.
 
 Replies sit on signboard cards with a two-colour neon edge that glows at night. Headings are set big and chunky, and your messages get a small ▸.

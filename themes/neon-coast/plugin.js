@@ -4,7 +4,8 @@
  * A Florida coast drawn live behind the conversation: palms swaying on the
  * beach, an ocean full of glints, and a skyline whose windows and neon trim
  * light up as the sun goes down. Hover for heat shimmer and a little light;
- * click the background and a police light sweeps round from where you clicked.
+ * click the background and patrol lights wash the window, as if a car had
+ * pulled up behind you.
  *
  * Two themes, each with a light and a dark face, so the app's own
  * Light / Dark / System switch picks the look:
@@ -298,21 +299,34 @@ void main() {
   // ── The pointer's light ──
   c += pick(L, vec3(1.0, 0.9, 0.7) * 0.06, vec3(1.0, 0.2, 0.7) * 0.1, vec3(1.0, 0.6, 0.4) * 0.08, vec3(1.0, 0.35, 0.6) * 0.09) * glow;
 
-  // ── A click: a police light sweeping round from where you clicked ──
+  // ── A click: patrol lights somewhere behind you ──
+  // No source on screen. The light washes in from the viewer's side: red
+  // from the lower left, blue from the lower right, alternating slowly and
+  // softly, strongest at the bottom edge and on the foreground palms and
+  // sand, fading as it reaches back toward the horizon.
+  float siren = 0.0;
+  float phase = 0.0;
   for (int i = 0; i < 4; i++) {
     vec4 pr = uPress[i];
-    if (pr.w < 0.5 || pr.z > 2.4) continue;
-    vec2 rel = point - pr.xy;
-    float d = length(rel);
-    float a = atan(rel.y, rel.x);
-    float spin = pr.z * TAU * 0.75;
-    float red = pow(max(cos(a - spin), 0.0), 18.0);
-    float blue = pow(max(cos(a - spin - PI), 0.0), 18.0);
-    float life = sst(0.0, 0.1, pr.z) * sst(2.4, 1.5, pr.z);
-    float reach = exp(-d / (420.0 + 300.0 * pr.z));
-    vec3 beams = (vec3(1.0, 0.1, 0.15) * red + vec3(0.15, 0.35, 1.0) * blue) * reach;
-    vec3 core = mix(vec3(1.0, 0.15, 0.2), vec3(0.2, 0.4, 1.0), 0.5 + 0.5 * sin(spin)) * exp(-d / 18.0);
-    c += (beams * pickf(L, 0.4, 0.75, 0.55, 0.7) + core * 0.8) * life;
+    if (pr.w < 0.5 || pr.z > 3.2) continue;
+    float life = sst(0.0, 0.25, pr.z) * sst(3.2, 1.8, pr.z);
+    if (life > siren) {
+      siren = life;
+      phase = pr.z;
+    }
+  }
+  if (siren > 0.0) {
+    float swing = 0.5 + 0.5 * sin(phase * TAU * 1.3);
+    float fromBehind = mix(1.0, 0.25, sst(0.0, 0.85, uv.y));
+    float leftSide = mix(1.25, 0.45, uv.x);
+    float rightSide = mix(0.45, 1.25, uv.x);
+    vec3 red = vec3(1.0, 0.12, 0.16) * leftSide * swing;
+    vec3 blue = vec3(0.14, 0.32, 1.0) * rightSide * (1.0 - swing);
+    vec3 light = (red + blue) * fromBehind;
+    float strength = pickf(L, 0.11, 0.24, 0.14, 0.21);
+    c += light * strength * siren;
+    // The foreground catches it hardest.
+    c += light * pa * 0.2 * siren;
   }
 
   // Calmer behind the reading column, darker toward the corners.
@@ -777,7 +791,7 @@ const MESSAGE = '[data-slot="aui_assistant-message-content"], [data-slot="aui_us
 const INTERACTIVE = `button, a, input, textarea, select, label, summary, [contenteditable], [role="button"], [role="menu"], [role="dialog"], ${MESSAGE}, [data-slot="composer-root"], [data-slot="composer-dock"], [data-slot="composer-surface"], [data-slot="composer-status-stack"], [data-slot="composer-completion-drawer"], [data-slot="composer-attachments"], [data-slot="composer-rich-input"]`
 const MAX_SURFACES = 4
 
-function createBackdrops(onError) {
+function createBackdrops(onError, onPress) {
   const entries = new Map() // surface -> entry
   const reduce = window.matchMedia('(prefers-reduced-motion: reduce)')
   const start = performance.now()
@@ -903,6 +917,7 @@ function createBackdrops(onError) {
 
       const [x, y] = local(ev)
       engine.press(x, y, clock())
+      onPress?.({ day, reduced: reduce.matches })
       sound?.resume()
       sound?.click()
       kick()
@@ -1032,6 +1047,65 @@ function createBackdrops(onError) {
   }
 }
 
+// ── Patrol lights over the whole window ────────────────────────────────────
+//
+// The backdrop alone can't light the cards and sidebar, so a click also
+// washes the whole window: a light layer over everything that takes no
+// pointer input. Red from the lower left, blue from the lower right, as if
+// the car were behind you. Soft fades, about 1.3 swaps a second, gone in
+// about three seconds; one soft pulse with Reduce Motion.
+
+let lightsLayer = null
+
+function patrolLights({ day, reduced }) {
+  if (!lightsLayer || !lightsLayer.isConnected) {
+    lightsLayer = document.createElement('div')
+    lightsLayer.setAttribute('aria-hidden', 'true')
+    lightsLayer.dataset.neonCoastLights = VERSION
+    Object.assign(lightsLayer.style, { position: 'fixed', inset: '0', pointerEvents: 'none', zIndex: '2147483000' })
+    const wash = (side, rgb) => {
+      const el = document.createElement('div')
+      Object.assign(el.style, {
+        position: 'absolute',
+        inset: '0',
+        opacity: '0',
+        background: `radial-gradient(130% 110% at ${side} 115%, rgba(${rgb}, 0.9) 0%, rgba(${rgb}, 0.35) 38%, transparent 72%)`
+      })
+      lightsLayer.appendChild(el)
+      return el
+    }
+    lightsLayer._red = wash('0%', '255, 30, 50')
+    lightsLayer._blue = wash('100%', '40, 90, 255')
+    document.body.appendChild(lightsLayer)
+  }
+
+  // Light adds to a dark room; on a bright page it can only tint.
+  lightsLayer.style.mixBlendMode = day ? 'multiply' : 'screen'
+  const peak = day ? 0.16 : 0.38
+  const { _red: red, _blue: blue } = lightsLayer
+  const opts = { duration: reduced ? 1400 : 3000, easing: 'ease-in-out', fill: 'forwards' }
+
+  red.getAnimations().forEach(a => a.cancel())
+  blue.getAnimations().forEach(a => a.cancel())
+
+  if (reduced) {
+    red.animate([{ opacity: 0 }, { opacity: peak * 0.6 }, { opacity: 0 }], opts)
+    blue.animate([{ opacity: 0 }, { opacity: peak * 0.6 }, { opacity: 0 }], opts)
+
+    return
+  }
+
+  // Four slow swaps, red leading, easing out at the end.
+  const envelope = [0, 0.9, 1, 0.9, 0.7, 0.45, 0.2, 0]
+  red.animate(envelope.map((e, i) => ({ opacity: peak * e * (i % 2 ? 1 : 0.15) })), opts)
+  blue.animate(envelope.map((e, i) => ({ opacity: peak * e * (i % 2 ? 0.15 : 1) })), opts)
+}
+
+function removePatrolLights() {
+  lightsLayer?.remove()
+  lightsLayer = null
+}
+
 // ── Titlebar control: the speaker, and the light/dark half of a look switch ─
 
 const $pendingMode = atom(null)
@@ -1097,10 +1171,11 @@ export default {
 
     backdrops = createBackdrops(err => {
       host.notify?.({ kind: 'error', message: `Neon Coast could not start its backdrop: ${err?.message || err}` })
-    })
+    }, patrolLights)
     ctx.onDispose(() => {
       backdrops?.dispose()
       backdrops = null
+      removePatrolLights()
     })
 
     Promise.resolve(ctx.storage.get('sound')).then(on => {

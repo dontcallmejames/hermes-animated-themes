@@ -267,21 +267,34 @@ void main() {
   // ── The pointer's light ──
   c += pick(L, vec3(1.0, 0.9, 0.7) * 0.06, vec3(1.0, 0.2, 0.7) * 0.1, vec3(1.0, 0.6, 0.4) * 0.08, vec3(1.0, 0.35, 0.6) * 0.09) * glow;
 
-  // ── A click: a police light sweeping round from where you clicked ──
+  // ── A click: patrol lights somewhere behind you ──
+  // No source on screen. The light washes in from the viewer's side: red
+  // from the lower left, blue from the lower right, alternating slowly and
+  // softly, strongest at the bottom edge and on the foreground palms and
+  // sand, fading as it reaches back toward the horizon.
+  float siren = 0.0;
+  float phase = 0.0;
   for (int i = 0; i < 4; i++) {
     vec4 pr = uPress[i];
-    if (pr.w < 0.5 || pr.z > 2.4) continue;
-    vec2 rel = point - pr.xy;
-    float d = length(rel);
-    float a = atan(rel.y, rel.x);
-    float spin = pr.z * TAU * 0.75;
-    float red = pow(max(cos(a - spin), 0.0), 18.0);
-    float blue = pow(max(cos(a - spin - PI), 0.0), 18.0);
-    float life = sst(0.0, 0.1, pr.z) * sst(2.4, 1.5, pr.z);
-    float reach = exp(-d / (420.0 + 300.0 * pr.z));
-    vec3 beams = (vec3(1.0, 0.1, 0.15) * red + vec3(0.15, 0.35, 1.0) * blue) * reach;
-    vec3 core = mix(vec3(1.0, 0.15, 0.2), vec3(0.2, 0.4, 1.0), 0.5 + 0.5 * sin(spin)) * exp(-d / 18.0);
-    c += (beams * pickf(L, 0.4, 0.75, 0.55, 0.7) + core * 0.8) * life;
+    if (pr.w < 0.5 || pr.z > 3.2) continue;
+    float life = sst(0.0, 0.25, pr.z) * sst(3.2, 1.8, pr.z);
+    if (life > siren) {
+      siren = life;
+      phase = pr.z;
+    }
+  }
+  if (siren > 0.0) {
+    float swing = 0.5 + 0.5 * sin(phase * TAU * 1.3);
+    float fromBehind = mix(1.0, 0.25, sst(0.0, 0.85, uv.y));
+    float leftSide = mix(1.25, 0.45, uv.x);
+    float rightSide = mix(0.45, 1.25, uv.x);
+    vec3 red = vec3(1.0, 0.12, 0.16) * leftSide * swing;
+    vec3 blue = vec3(0.14, 0.32, 1.0) * rightSide * (1.0 - swing);
+    vec3 light = (red + blue) * fromBehind;
+    float strength = pickf(L, 0.11, 0.24, 0.14, 0.21);
+    c += light * strength * siren;
+    // The foreground catches it hardest.
+    c += light * pa * 0.2 * siren;
   }
 
   // Calmer behind the reading column, darker toward the corners.

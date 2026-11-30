@@ -35,6 +35,7 @@ try {
 } catch (e) {
   window.__status = 'error: ' + e.message
 }
+document.body.dataset.status = window.__status
 </script>
 </body>
 </html>

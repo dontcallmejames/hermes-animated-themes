@@ -10,7 +10,7 @@ Pick the ones you like. Every theme is a single self-contained file, and a theme
 |---|---|---|---|
 | [![Digital Rain](docs/digital-rain.jpg)](themes/digital-rain) | **[Digital Rain](themes/digital-rain)**<br>Falling columns of glyphs. Hover shows the code between the drops, and a click sends a ripple and a burst of fast drops. | Green rain, the white room, paper, sepia, slate and their night papers (8 looks) | [how](themes/digital-rain#install) |
 | [![Maia Sky](docs/maia-sky.jpg)](themes/maia-sky) | **[Maia Sky](themes/maia-sky)**<br>A slow starfield with the Pleiades and constellation lines that draw themselves, plus an engraved astrolabe that turns. Hover shows the star chart, and a click sends a shooting star. | Celestial, observatory, brass astrolabe, parchment astrolabe (4 looks) | [how](themes/maia-sky#install) |
-| [![Neon Coast](docs/neon-coast.jpg)](themes/neon-coast) | **[Neon Coast](themes/neon-coast)**<br>A neon Florida coast: palms swaying, an ocean full of glints, a skyline that lights up at night. Hover for heat shimmer, and a click sweeps a police light round the scene. | Daylight beach, neon night, golden hour, dusk (4 looks) | [how](themes/neon-coast#install) |
+| [![Neon Coast](docs/neon-coast.jpg)](themes/neon-coast) | **[Neon Coast](themes/neon-coast)**<br>A neon Florida coast: palms swaying, an ocean full of glints, a skyline that lights up at night. Hover for heat shimmer; a click washes the window in patrol lights from behind you. | Daylight beach, neon night, golden hour, dusk (4 looks) | [how](themes/neon-coast#install) |
 
 ## How it works
 

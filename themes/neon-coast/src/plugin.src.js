@@ -4,7 +4,8 @@
  * A Florida coast drawn live behind the conversation: palms swaying on the
  * beach, an ocean full of glints, and a skyline whose windows and neon trim
  * light up as the sun goes down. Hover for heat shimmer and a little light;
- * click the background and a police light sweeps round from where you clicked.
+ * click the background and patrol lights wash the window, as if a car had
+ * pulled up behind you.
  *
  * Two themes, each with a light and a dark face, so the app's own
  * Light / Dark / System switch picks the look:
@@ -480,7 +481,7 @@ const MESSAGE = '[data-slot="aui_assistant-message-content"], [data-slot="aui_us
 const INTERACTIVE = `button, a, input, textarea, select, label, summary, [contenteditable], [role="button"], [role="menu"], [role="dialog"], ${MESSAGE}, [data-slot="composer-root"], [data-slot="composer-dock"], [data-slot="composer-surface"], [data-slot="composer-status-stack"], [data-slot="composer-completion-drawer"], [data-slot="composer-attachments"], [data-slot="composer-rich-input"]`
 const MAX_SURFACES = 4
 
-function createBackdrops(onError) {
+function createBackdrops(onError, onPress) {
   const entries = new Map() // surface -> entry
   const reduce = window.matchMedia('(prefers-reduced-motion: reduce)')
   const start = performance.now()
@@ -606,6 +607,7 @@ function createBackdrops(onError) {
 
       const [x, y] = local(ev)
       engine.press(x, y, clock())
+      onPress?.({ day, reduced: reduce.matches })
       sound?.resume()
       sound?.click()
       kick()
@@ -735,6 +737,65 @@ function createBackdrops(onError) {
   }
 }
 
+// ── Patrol lights over the whole window ────────────────────────────────────
+//
+// The backdrop alone can't light the cards and sidebar, so a click also
+// washes the whole window: a light layer over everything that takes no
+// pointer input. Red from the lower left, blue from the lower right, as if
+// the car were behind you. Soft fades, about 1.3 swaps a second, gone in
+// about three seconds; one soft pulse with Reduce Motion.
+
+let lightsLayer = null
+
+function patrolLights({ day, reduced }) {
+  if (!lightsLayer || !lightsLayer.isConnected) {
+    lightsLayer = document.createElement('div')
+    lightsLayer.setAttribute('aria-hidden', 'true')
+    lightsLayer.dataset.neonCoastLights = VERSION
+    Object.assign(lightsLayer.style, { position: 'fixed', inset: '0', pointerEvents: 'none', zIndex: '2147483000' })
+    const wash = (side, rgb) => {
+      const el = document.createElement('div')
+      Object.assign(el.style, {
+        position: 'absolute',
+        inset: '0',
+        opacity: '0',
+        background: `radial-gradient(130% 110% at ${side} 115%, rgba(${rgb}, 0.9) 0%, rgba(${rgb}, 0.35) 38%, transparent 72%)`
+      })
+      lightsLayer.appendChild(el)
+      return el
+    }
+    lightsLayer._red = wash('0%', '255, 30, 50')
+    lightsLayer._blue = wash('100%', '40, 90, 255')
+    document.body.appendChild(lightsLayer)
+  }
+
+  // Light adds to a dark room; on a bright page it can only tint.
+  lightsLayer.style.mixBlendMode = day ? 'multiply' : 'screen'
+  const peak = day ? 0.16 : 0.38
+  const { _red: red, _blue: blue } = lightsLayer
+  const opts = { duration: reduced ? 1400 : 3000, easing: 'ease-in-out', fill: 'forwards' }
+
+  red.getAnimations().forEach(a => a.cancel())
+  blue.getAnimations().forEach(a => a.cancel())
+
+  if (reduced) {
+    red.animate([{ opacity: 0 }, { opacity: peak * 0.6 }, { opacity: 0 }], opts)
+    blue.animate([{ opacity: 0 }, { opacity: peak * 0.6 }, { opacity: 0 }], opts)
+
+    return
+  }
+
+  // Four slow swaps, red leading, easing out at the end.
+  const envelope = [0, 0.9, 1, 0.9, 0.7, 0.45, 0.2, 0]
+  red.animate(envelope.map((e, i) => ({ opacity: peak * e * (i % 2 ? 1 : 0.15) })), opts)
+  blue.animate(envelope.map((e, i) => ({ opacity: peak * e * (i % 2 ? 0.15 : 1) })), opts)
+}
+
+function removePatrolLights() {
+  lightsLayer?.remove()
+  lightsLayer = null
+}
+
 // ── Titlebar control: the speaker, and the light/dark half of a look switch ─
 
 const $pendingMode = atom(null)
@@ -800,10 +861,11 @@ export default {
 
     backdrops = createBackdrops(err => {
       host.notify?.({ kind: 'error', message: `Neon Coast could not start its backdrop: ${err?.message || err}` })
-    })
+    }, patrolLights)
     ctx.onDispose(() => {
       backdrops?.dispose()
       backdrops = null
+      removePatrolLights()
     })
 
     Promise.resolve(ctx.storage.get('sound')).then(on => {
