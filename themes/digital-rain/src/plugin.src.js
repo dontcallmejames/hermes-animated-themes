@@ -513,7 +513,7 @@ function makeSound(paper) {
 
 // ── Backdrop manager ────────────────────────────────────────────────────────
 
-const INTERACTIVE = 'button, a, input, textarea, select, label, summary, [contenteditable], [role="button"], [role="menu"], [role="dialog"], [data-role], [data-slot^="composer-"], [data-slot^="aui_composer"]'
+const INTERACTIVE = 'button, a, input, textarea, select, label, summary, [contenteditable], [role="button"], [role="menu"], [role="dialog"], [data-role], [data-slot="composer-root"], [data-slot="composer-dock"], [data-slot="composer-surface"], [data-slot="composer-status-stack"], [data-slot="composer-completion-drawer"], [data-slot="composer-attachments"], [data-slot^="aui_composer"]'
 const MAX_SURFACES = 4
 
 function createBackdrops(onError) {
