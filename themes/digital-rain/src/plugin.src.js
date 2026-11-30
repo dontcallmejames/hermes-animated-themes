@@ -513,8 +513,30 @@ function makeSound(paper) {
 
 // ── Backdrop manager ────────────────────────────────────────────────────────
 
-const INTERACTIVE = 'button, a, input, textarea, select, label, summary, [contenteditable], [role="button"], [role="menu"], [role="dialog"], [data-role], [data-slot="composer-root"], [data-slot="composer-dock"], [data-slot="composer-surface"], [data-slot="composer-status-stack"], [data-slot="composer-completion-drawer"], [data-slot="composer-attachments"], [data-slot^="aui_composer"]'
+const INTERACTIVE = 'button, a, input, textarea, select, label, summary, [contenteditable], [role="button"], [role="menu"], [role="dialog"], [data-role], [data-slot="composer-root"], [data-slot="composer-dock"], [data-slot="composer-surface"], [data-slot="composer-status-stack"], [data-slot="composer-completion-drawer"], [data-slot="composer-attachments"], [data-slot="composer-rich-input"]'
 const MAX_SURFACES = 4
+
+// Click diagnostics: a small readout in the chat's corner. Off in releases.
+const DEBUG_CLICKS = false
+const describe = el => {
+  if (!el || !el.tagName) return String(el)
+  const slot = el.getAttribute('data-slot')
+  const role = el.getAttribute('data-role') || el.getAttribute('role')
+  return el.tagName.toLowerCase() + (slot ? `[slot=${slot}]` : '') + (role ? `[role=${role}]` : '')
+}
+const debugLog = []
+let debugBox = null
+const debug = line => {
+  if (!DEBUG_CLICKS) return
+  debugLog.unshift(`${(performance.now() / 1000).toFixed(2)} ${line}`)
+  debugLog.length = Math.min(debugLog.length, 12)
+  if (!debugBox || !debugBox.isConnected) {
+    debugBox = document.createElement('pre')
+    Object.assign(debugBox.style, { position: 'fixed', left: '8px', bottom: '8px', zIndex: '99999', pointerEvents: 'none', margin: '0', padding: '6px 8px', font: '11px/1.35 Consolas, monospace', background: 'rgba(0,0,0,0.82)', color: '#7CFC9A', maxWidth: '760px', whiteSpace: 'pre-wrap' })
+    document.body.appendChild(debugBox)
+  }
+  debugBox.textContent = debugLog.join('\n')
+}
 
 function createBackdrops(onError) {
   const entries = new Map() // surface -> entry
@@ -636,7 +658,10 @@ function createBackdrops(onError) {
     }
 
     const onDown = ev => {
-      if (ev.button !== 0 || ev.target?.closest?.(INTERACTIVE)) {
+      const blocker = ev.target?.closest?.(INTERACTIVE)
+      debug(`surface down: target=${describe(ev.target)} button=${ev.button} ${blocker ? 'BLOCKED by ' + describe(blocker) : 'FIRE'}`)
+
+      if (ev.button !== 0 || blocker) {
         return
       }
 
@@ -714,6 +739,7 @@ function createBackdrops(onError) {
 
     for (const [surface, e] of entries) {
       if (!surface.isConnected || !e.canvas.isConnected) {
+        debug(`backdrop recreated: surface connected=${surface.isConnected} canvas connected=${e.canvas.isConnected}`)
         e.dispose()
         entries.delete(surface)
       }
@@ -753,6 +779,8 @@ function createBackdrops(onError) {
 
   document.addEventListener('visibilitychange', onVisible)
   reduce.addEventListener?.('change', onMotion)
+  const onWindowDown = ev => debug(`window down: target=${describe(ev.target)} inSurface=${!!ev.target?.closest?.('[data-chat-surface]')}`)
+  if (DEBUG_CLICKS) window.addEventListener('pointerdown', onWindowDown, true)
   const timer = setInterval(sync, 500)
   sync()
 
@@ -761,6 +789,8 @@ function createBackdrops(onError) {
     setSound,
     dispose() {
       clearInterval(timer)
+      window.removeEventListener('pointerdown', onWindowDown, true)
+      debugBox?.remove()
       document.removeEventListener('visibilitychange', onVisible)
       reduce.removeEventListener?.('change', onMotion)
       cancelAnimationFrame(raf)
