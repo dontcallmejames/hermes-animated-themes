@@ -767,7 +767,6 @@ const PALETTE_LOOKS = [
   ['dusk', 'Dusk', 'neon-coast-sunset', 'dark'],
   ['sunset-auto', 'Sunset, following the system', 'neon-coast-sunset', 'system']
 ]
-]
 
 export default {
   id: ID,
