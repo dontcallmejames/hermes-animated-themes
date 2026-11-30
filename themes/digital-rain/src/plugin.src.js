@@ -244,6 +244,14 @@ const TONES = {
 
 const scope = name => `:root[data-hermes-theme="${name}"]`
 
+// How much of the rain shows through a reply card, the same in every look:
+// enough to see the rain moving behind the words, never enough to compete
+// with them. One knob for all eight looks.
+const CARD_OPACITY = 90 // percent
+const CARD_BLUR = '2px'
+const cardFill = color => `color-mix(in srgb, ${color} ${CARD_OPACITY}%, transparent)`
+const frost = `-webkit-backdrop-filter: blur(${CARD_BLUR}); backdrop-filter: blur(${CARD_BLUR});`
+
 /** CSS shared by every look: the chat floor goes clear so the backdrop shows. */
 const clearFloor = name => `
 ${scope(name)} [data-chat-surface] [data-slot="composer-bounds"] { background: transparent; }
@@ -266,17 +274,16 @@ const brackets = (len, weight) => `
 // glowing corner brackets; the person's lines are operator input with a caret.
 const RAIN_CSS = `
 ${clearFloor('digital-rain')}
-${scope('digital-rain')}[data-hermes-mode="dark"] { --dr-accent: #22e05a; --dr-panel: rgba(3, 10, 5, 0.8); --dr-rule: #163a22; --dr-glow: rgba(0, 255, 85, 0.13); --dr-floor: #020604; }
-${scope('digital-rain')}[data-hermes-mode="light"] { --dr-accent: #0a7a34; --dr-panel: rgba(253, 254, 253, 0.86); --dr-rule: #c3d1c7; --dr-glow: rgba(10, 122, 52, 0.08); --dr-floor: #e9eeea; }
+${scope('digital-rain')}[data-hermes-mode="dark"] { --dr-accent: #22e05a; --dr-panel: #030a05; --dr-rule: #163a22; --dr-glow: rgba(0, 255, 85, 0.13); --dr-floor: #020604; }
+${scope('digital-rain')}[data-hermes-mode="light"] { --dr-accent: #0a7a34; --dr-panel: #fdfefd; --dr-rule: #c3d1c7; --dr-glow: rgba(10, 122, 52, 0.08); --dr-floor: #e9eeea; }
 ${scope('digital-rain')} [data-slot="aui_assistant-message-content"] {
   padding: 14px 18px;
   font-family: ${MONO};
   font-size: 0.94em;
   border: 1px solid var(--dr-rule);
   box-shadow: 0 0 18px var(--dr-glow);
-  background: ${brackets(13, 1.5)}, var(--dr-panel);
-  -webkit-backdrop-filter: blur(6px);
-  backdrop-filter: blur(6px);
+  background: ${brackets(13, 1.5)}, ${cardFill('var(--dr-panel)')};
+  ${frost}
 }
 ${scope('digital-rain')} [data-slot="aui_assistant-message-content"] :is(h1, h2, h3, h4) {
   font-family: ${MONO};
@@ -305,7 +312,8 @@ ${scope(name)} [data-slot="aui_assistant-message-content"] {
   line-height: 1.6;
   border: 1px solid var(--dr-rule);
   box-shadow: 0 1px 3px var(--dr-shadow);
-  background: ${brackets(11, 1.2)}, var(--dr-card);
+  background: ${brackets(11, 1.2)}, ${cardFill('var(--dr-card)')};
+  ${frost}
 }
 ${scope(name)} [data-slot="aui_assistant-message-content"] :is(h1, h2, h3, h4) {
   font-family: ${MONO};
