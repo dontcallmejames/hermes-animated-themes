@@ -8,34 +8,52 @@
 <canvas id="c"></canvas>
 <script>
 /*ENGINE*/
+// Query: sun=alt&saz=bearing&moon=alt&maz=bearing&phase=0..1, or at=ISO time
+// with lat/lon for the live sky; t=seconds; hx/hy hover; px/py/age a click.
 const q = new URLSearchParams(location.search)
 const num = (k, d) => (q.has(k) ? Number(q.get(k)) : d)
 const canvas = document.getElementById('c')
 window.__status = 'starting'
+const ART = /*ART*/
+const done = status => { window.__status = status; document.body.dataset.status = status }
 try {
   const engine = makeEngine(canvas, FRAG)
   if (!engine) throw new Error('no webgl2')
   const w = innerWidth, h = innerHeight
   engine.resize(w, h, 1)
-  const uniforms = { uDay: num('day', 0), uPaper: num('paper', 0), uTone: num('tone', 0), uLook: num('look', 0), uScene: num('scene', 0) }
-  const time = num('t', 37)
-  if (q.has('hx')) {
-    engine.hover(num('hx', 0), h - num('hy', 0), false)
-    for (let i = 0; i < 60; i++) engine.draw(0, 0.1, time, uniforms) // settle the glow
-  }
-  if (q.has('px')) engine.press(num('px', 0), h - num('py', 0), 0)
-  const age = num('age', 0.35)
-  engine.draw(age, 0.033, time, uniforms)
-  window.__status = 'ok'
-  if (q.has('animate')) {
-    const t0 = performance.now()
-    const tick = () => { const s = (performance.now() - t0) / 1000; engine.draw(s, 0.033, time + s, uniforms); requestAnimationFrame(tick) }
-    tick()
-  }
+  let sky = q.has('at') ? skyNow(new Date(q.get('at')), num('lat', 40.7), num('lon', -74)) : {}
+  sky = Object.assign({ uSunAlt: 20, uSunAz: 230, uMoonAlt: -10, uMoonAz: 100, uMoonPhase: 0.5 }, sky)
+  if (q.has('sun')) sky.uSunAlt = num('sun', 20)
+  if (q.has('saz')) sky.uSunAz = num('saz', 230)
+  if (q.has('moon')) sky.uMoonAlt = num('moon', -10)
+  if (q.has('maz')) sky.uMoonAz = num('maz', 100)
+  if (q.has('phase')) sky.uMoonPhase = num('phase', 0.5)
+  document.body.dataset.sky = JSON.stringify(sky)
+  const names = Object.keys(ART)
+  names.forEach((n, i) => engine.texture(n, i))
+  Promise.all(names.map(n => new Promise((res, rej) => {
+    const img = new Image()
+    img.onload = () => { engine.upload(n, img); res() }
+    img.onerror = () => rej(new Error('could not load ' + ART[n]))
+    img.src = ART[n]
+  }))).then(() => {
+    const time = num('t', 37)
+    if (q.has('hx')) {
+      engine.hover(num('hx', 0), h - num('hy', 0), false)
+      for (let i = 0; i < 60; i++) engine.draw(0, 0.1, time, sky)
+    }
+    if (q.has('px')) engine.press(num('px', 0), h - num('py', 0), 0)
+    engine.draw(num('age', 0.35), 0.033, time, sky)
+    done('ok')
+    if (q.has('animate')) {
+      const t0 = performance.now()
+      const tick = () => { const s = (performance.now() - t0) / 1000; engine.draw(s, 0.033, time + s, sky); requestAnimationFrame(tick) }
+      tick()
+    }
+  }).catch(e => done('error: ' + e.message))
 } catch (e) {
-  window.__status = 'error: ' + e.message
+  done('error: ' + e.message)
 }
-document.body.dataset.status = window.__status
 </script>
 </body>
 </html>

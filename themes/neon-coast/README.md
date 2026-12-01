@@ -1,25 +1,35 @@
 # Neon Coast
 
-A sun-soaked Florida coast drawn live behind your conversation. Palms sway on the beach and the ocean is full of glints. Across the bay, a skyline's windows and neon trim come on as the sun goes down.
+A painted Florida coast behind your conversation, under the real sky. The sun and moon are where they actually are for you right now, and the moon shows tonight's phase. As the sun goes down the city's windows come on one by one and its neon trim lights up. The bay mirrors the sky and glitters, the palms stir, and clouds drift past.
 
-![Golden hour](previews/golden-hour.jpg)
+![The live sky at sunset](previews/sunset-live.jpg)
 
 ## The looks
 
-Two themes, each with a light face and a dark face. Pick the theme in **Settings → Appearance**, and the app's Light / Dark / System switch picks the face. You can also use the `Neon Coast: …` commands in `Ctrl+K` / `⌘K`.
+Two themes. Pick one in **Settings → Appearance**. The app's Light / Dark / System switch sets the colours of the window around the scene, and the scene itself follows the sky. You can also use the `Neon Coast: …` commands in `Ctrl+K` / `⌘K`.
 
-| Light | Dark |
+- **Neon Coast**: the live sky. Day, sunset, dusk, night and dawn arrive when they really do where you are.
+- **Neon Coast Sunset**: a sunset that never quite ends. The sun sinks behind the city over twelve minutes, then starts again.
+
+| | |
 |---|---|
-| ![Daylight beach](previews/daylight.jpg)<br>**Neon Coast**: daylight beach | ![Neon night](previews/neon-night.jpg)<br>**Neon Coast**: neon night |
-| ![Golden hour](previews/golden-hour.jpg)<br>**Neon Coast Sunset**: golden hour | ![Dusk](previews/dusk.jpg)<br>**Neon Coast Sunset**: dusk |
+| ![Midday](previews/day.jpg)<br>**Neon Coast**, early afternoon | ![Sunset](previews/sunset-live.jpg)<br>**Neon Coast**, sunset |
+| ![Night, with the moon](previews/night-moon.jpg)<br>**Neon Coast**, night with a waning moon | ![Before dawn](previews/before-dawn.jpg)<br>**Neon Coast**, before dawn |
+| ![Neon Coast Sunset](previews/sunset-theme.jpg)<br>**Neon Coast Sunset** | |
+
+### Where the sky comes from
+
+The sun and moon positions are worked out on your computer from the date, the time and roughly where you are. "Roughly where you are" comes from your computer's time zone, so no location permission is asked for and nothing leaves the machine. Sunset lands within a few minutes of the real one. The view faces west-southwest across the bay, so the sun sets behind the city, and the sky is widened so the moon stays in view from moonrise to moonset.
 
 ## Playing with it
 
-- **Hover** over the background for a little heat shimmer and a glow, and the skyline's neon brightens near your pointer.
+- **Hover** over the background for a little heat shimmer and a warm glow.
 - **Click** the background: patrol lights wash over the whole window, red from the lower left and blue from the lower right, as if a car had pulled up behind you. They fade after a few seconds.
 - **Sound**: the speaker button in the titlebar gives surf on the sand under a slow synth pad. It's off until you turn it on.
 
-Replies sit on signboard cards with a two-colour neon edge that glows at night. Headings are set big and chunky, and your messages get a small ▸.
+Replies sit on signboard cards with a two-colour neon edge. Headings are set big and chunky, and your messages get a small ▸.
+
+With **Reduce Motion** on, the scene holds still but the sky still keeps time, redrawn once a minute, and a click gives one soft pulse.
 
 ## The heading font
 
@@ -44,4 +54,6 @@ curl -fsSL https://raw.githubusercontent.com/dontcallmejames/hermes-animated-the
 
 Hermes Desktop picks the plugin up within a few seconds; no restart needed. If your Hermes home is somewhere else (a named profile, or `HERMES_HOME`), use **Settings → Plugins → reveal folder** to find the right `desktop-plugins` directory.
 
-_The pictures are renders of the theme's own shader, not screenshots of the app. Neon Coast is an original scene, not affiliated with or endorsed by any game publisher._
+_The pictures are renders of the theme's own shader, not screenshots of the app. The coast is original artwork made for this theme with an image model, then relit and animated live by the shader. Neon Coast is not affiliated with or endorsed by any game publisher._
+
+The plugin file is about 900 KB because the painting is built into it.

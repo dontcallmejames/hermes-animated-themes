@@ -7,12 +7,29 @@ uniform float uTime;
 uniform vec3 uHover;
 uniform float uOver;
 uniform vec4 uPress[4];
-uniform float uDay;
-uniform float uScene;
+// Where the sun and moon are, in degrees (altitude above the horizon,
+// compass bearing), and the moon's phase: 0 new, 0.25 first quarter,
+// 0.5 full, 0.75 last quarter.
+uniform float uSunAlt;
+uniform float uSunAz;
+uniform float uMoonAlt;
+uniform float uMoonAz;
+uniform float uMoonPhase;
+// The painted scene: the coast by day, the same coast's lights at night, and
+// a mask of it (r = sky, b = water).
+uniform sampler2D uDayTex;
+uniform sampler2D uNightTex;
+uniform sampler2D uMaskTex;
 out vec4 outColor;
 
 const float TAU = 6.28318530718;
-const float PI = 3.14159265359;
+const vec2 IMG = vec2(1600.0, 800.0);
+const float HORIZON = 0.355;   // the water's far edge, as a fraction of the painting's height
+const float FOV = 90.0;        // degrees of view across the painting
+// The sky is drawn wider than the painting so the sun and moon are in view
+// for nearly all their arc: bearings from east round to north map across the width.
+const float VIEW_AZ = 230.0;
+const float SKY_FOV = 300.0;
 
 // smoothstep that also accepts reversed edges.
 float sst(float a, float b, float x) {
@@ -49,229 +66,168 @@ float fbm(vec2 p) {
   return s;
 }
 
-float segT(vec2 q, vec2 a, vec2 b, out float t) {
-  vec2 pa = q - a;
-  vec2 ba = b - a;
-  t = clamp(dot(pa, ba) / max(dot(ba, ba), 0.0001), 0.0, 1.0);
-  return length(pa - ba * t);
+// A value keyed on the sun's altitude through the stages of a day: high
+// day, low sun, sunset, dusk, deep twilight, night.
+vec3 byAlt(float h, vec3 day, vec3 low, vec3 set, vec3 dusk, vec3 deep, vec3 night) {
+  if (h >= 20.0) return day;
+  if (h >= 6.0) return mix(low, day, (h - 6.0) / 14.0);
+  if (h >= 0.0) return mix(set, low, h / 6.0);
+  if (h >= -5.0) return mix(dusk, set, (h + 5.0) / 5.0);
+  if (h >= -11.0) return mix(deep, dusk, (h + 11.0) / 6.0);
+  if (h >= -18.0) return mix(night, deep, (h + 18.0) / 7.0);
+  return night;
 }
 
-// The four looks as weights: daylight, neon night, golden hour, dusk.
-struct Look {
-  float day;
-  float night;
-  float gold;
-  float dusk;
-};
-
-vec3 pick(Look L, vec3 day, vec3 night, vec3 gold, vec3 dusk) {
-  return day * L.day + night * L.night + gold * L.gold + dusk * L.dusk;
+float azToX(float az) {
+  float d = mod(az - VIEW_AZ + 540.0, 360.0) - 180.0;
+  return 0.5 + d / SKY_FOV;
 }
 
-float pickf(Look L, float day, float night, float gold, float dusk) {
-  return day * L.day + night * L.night + gold * L.gold + dusk * L.dusk;
-}
-
-// A palm silhouette: a curved trunk and drooping feathered fronds that sway.
-float palm(vec2 q, vec2 base, float ht, float lean, float phase, float now) {
-  if (q.y < base.y - 4.0 || q.y > base.y + ht * 1.3 || abs(q.x - base.x - lean * ht * 0.6) > ht * 0.95) {
-    return 0.0;
-  }
-  float sway = sin(now * 0.55 + phase) * 0.03;
-  vec2 top = base + vec2((lean + sway) * ht, ht);
-  vec2 ctrl = base + vec2(lean * ht * 0.1, ht * 0.55);
-  float d = 1e5;
-  vec2 prev = base;
-  for (int i = 1; i <= 6; i++) {
-    float t = float(i) / 6.0;
-    vec2 p = mix(mix(base, ctrl, t), mix(ctrl, top, t), t);
-    float tt;
-    float sd = segT(q, prev, p, tt);
-    float along = (float(i) - 1.0 + tt) / 6.0;
-    float ring = 0.12 * sst(0.4, 0.0, abs(fract(along * 26.0) - 0.5));
-    d = min(d, sd - mix(ht * 0.03, ht * 0.016, along) * (1.0 + ring));
-    prev = p;
-  }
-  for (int f = 0; f < 9; f++) {
-    float ff = float(f);
-    float ang = mix(0.1, 3.04, ff / 8.0) + sin(now * 0.7 + phase + ff * 1.3) * 0.045 + sway * 2.5;
-    vec2 dir = vec2(cos(ang), sin(ang) * 0.7 + 0.3);
-    float L = ht * mix(0.42, 0.6, hash(ff, phase * 10.0, 3.0));
-    float droop = L * mix(0.55, 1.0, hash(ff, phase * 10.0, 5.0));
-    vec2 pp = top;
-    vec2 pdir = dir;
-    for (int s = 1; s <= 7; s++) {
-      float t = float(s) / 7.0;
-      vec2 p = top + dir * L * t - vec2(0.0, droop * t * t);
-      float tt;
-      float sd = segT(q, pp, p, tt);
-      float tl = (float(s) - 1.0 + tt) / 7.0;
-      // A thin rib with leaflets fanning off both sides, narrowing to the tip.
-      vec2 along = normalize(p - pp);
-      vec2 rel = q - mix(pp, p, tt);
-      float side = abs(dot(rel, vec2(-along.y, along.x)));
-      float leaf = ht * 0.05 * pow(1.0 - tl, 0.6) * sst(0.0, 0.12, tl);
-      float comb = abs(fract((dot(rel, along) + side * 0.9) / (ht * 0.012) + tl * 9.0) - 0.5);
-      float leaflets = side - leaf * (1.0 - sst(0.18, 0.42, comb));
-      d = min(d, min(sd - ht * 0.006 * (1.0 - tl), max(sd - leaf, leaflets)));
-      pp = p;
-    }
-  }
-  d = min(d, length(q - top - vec2(ht * 0.012, -ht * 0.035)) - ht * 0.022);
-  d = min(d, length(q - top - vec2(-ht * 0.02, -ht * 0.03)) - ht * 0.019);
-  return sst(0.9, -0.9, d);
-}
-
-// The skyline on the horizon: rgb is its own light (windows, neon), a how
-// much of the sky it covers. n is how far into the night it is.
-vec4 skyline(vec2 q, float y0, float n, float now, float glow) {
-  if (q.y < y0 || q.x < uSize.x * 0.42) {
-    return vec4(0.0);
-  }
-  float colW = 17.0;
-  float col = floor(q.x / colW);
-  float fx = fract(q.x / colW);
-  float hc = hash(col, 1.0, 11.0);
-  float prof = exp(-pow((q.x - uSize.x * 0.78) / (uSize.x * 0.15), 2.0));
-  float h = (8.0 + uSize.y * 0.24 * prof) * mix(0.35, 1.0, hc);
-  // A couple of towers stand above the rest.
-  h *= 1.0 + 0.7 * step(0.93, hash(col, 2.0, 11.0)) * prof;
-  float inside = step(q.y, y0 + h) * step(0.07, fx) * step(fx, 0.97) * step(0.12, hash(col, 3.0, 11.0));
-  if (inside < 0.5) {
-    return vec4(0.0);
-  }
-  float ry = q.y - y0;
-  vec2 wc = vec2(floor(q.x / 4.25), floor(ry / 6.0));
-  vec2 wf = vec2(fract(q.x / 4.25), fract(ry / 6.0));
-  float win = step(0.3, wf.x) * step(wf.x, 0.78) * step(0.28, wf.y) * step(wf.y, 0.72) * step(ry, h - 5.0);
-  float era = floor(now / 23.0 + hash(col, 4.0, 11.0) * 9.0);
-  float lit = step(0.52, hash(wc.x, wc.y, era)) * win;
-  vec3 light = vec3(1.0, 0.78, 0.45) * lit * n * (0.55 + 0.6 * glow);
-  // Neon trim along the roofline of some buildings, pink or cyan, breathing slowly.
-  float hasNeon = step(0.55, hash(col, 5.0, 11.0));
-  float trim = sst(1.4, 0.4, abs(ry - (h - 2.0))) * hasNeon;
-  vec3 neonCol = mix(vec3(1.0, 0.18, 0.62), vec3(0.1, 0.92, 1.0), step(0.5, hash(col, 6.0, 11.0)));
-  float pulse = 0.75 + 0.25 * sin(now * 0.8 + col * 1.7);
-  light += neonCol * trim * mix(0.15, 1.6, n) * pulse * (1.0 + 0.8 * glow);
-  // A vertical neon sign on the odd tower.
-  float sign = step(0.85, hash(col, 7.0, 11.0)) * step(h * 0.35, ry) * step(ry, h * 0.8) * sst(1.6, 0.6, abs(fx - 0.5) * colW);
-  light += neonCol.bgr * sign * n * 1.2 * pulse;
-  return vec4(light, 1.0);
+// Height on screen of something alt degrees up.
+float bodyY(float alt, float horizonY, float pxPerDeg, float avail) {
+  if (alt <= 0.0) return horizonY + alt * pxPerDeg;
+  float k = min(pxPerDeg, avail / 25.0);
+  return horizonY + avail * (1.0 - exp(-alt * k / avail)) / (1.0 - exp(-90.0 * k / avail));
 }
 
 void main() {
   vec2 point = gl_FragCoord.xy / uDpr;
   vec2 uv = point / uSize;
   float now = uTime;
-  float W = uSize.x;
-  float H = uSize.y;
+  float sunH = uSunAlt;
 
-  Look L;
-  L.day = (1.0 - uScene) * uDay;
-  L.night = (1.0 - uScene) * (1.0 - uDay);
-  L.gold = uScene * uDay;
-  L.dusk = uScene * (1.0 - uDay);
-  float n = pickf(L, 0.0, 1.0, 0.3, 0.85);
+  // The painting always covers the window, centred, cropping whichever
+  // edges don't fit, so its top edge (palm crowns) is never seen.
+  float s = max(uSize.x / IMG.x, uSize.y / IMG.y);
+  vec2 D = IMG * s;
+  vec2 o = (uSize - D) * vec2(0.5, 0.0);
+  float horizonY = HORIZON * D.y;
+  float pxPerDeg = D.x / FOV;
+  // The sun and moon climb a compressed sky so their whole path fits: low
+  // down they set behind the city at true scale, higher up they ease into
+  // the open sky above the towers.
+  float avail = uSize.y - horizonY - 40.0;
 
-  // The pointer: a little heat shimmer where it rests, and a soft light.
-  float hd = length(point - uHover.xy);
-  float glow = sst(220.0, 0.0, hd) * uHover.z * (1.0 - 0.5 * uOver);
+  // The pointer: heat shimmer where it rests.
+  float glow = sst(220.0, 0.0, length(point - uHover.xy)) * uHover.z * (1.0 - 0.5 * uOver);
   vec2 q = point;
-  q.x += sin(q.y * 0.12 + now * 2.6) * 1.6 * glow;
+  q.x += sin(q.y * 0.12 + now * 2.6) * 1.4 * glow;
 
-  float y0 = H * 0.36;
-  float shoreY = H * 0.1 + 8.0 * sin(q.x * 0.006) + 5.0 * sin(q.x * 0.0021 + 1.0);
+  vec2 iuv = (q - o) / D;
+  float inImg = step(0.0, iuv.x) * step(iuv.x, 1.0) * step(iuv.y, 1.0);
+  // Palms at the edges stir in the breeze: the higher, the more.
+  float palmZone = max(sst(0.26, 0.18, iuv.x), sst(0.8, 0.88, iuv.x));
+  float lift = sst(0.15, 0.95, iuv.y);
+  float breeze = sin(now * 0.8 + iuv.y * 5.0) * 0.6 + sin(now * 1.9 + iuv.y * 13.0) * 0.25;
+  vec2 tuv = iuv + vec2(breeze * 0.0022 * palmZone * lift, 0.0);
 
-  // ── Sky ──
-  float sy = clamp((q.y - y0) / (H - y0), 0.0, 1.0);
-  vec3 skyTop = pick(L, vec3(0.2, 0.62, 0.9), vec3(0.03, 0.015, 0.1), vec3(0.32, 0.14, 0.42), vec3(0.06, 0.05, 0.2));
-  vec3 skyMid = pick(L, vec3(0.55, 0.85, 0.97), vec3(0.13, 0.03, 0.22), vec3(0.95, 0.38, 0.47), vec3(0.32, 0.12, 0.38));
-  vec3 skyLow = pick(L, vec3(0.98, 0.86, 0.82), vec3(0.55, 0.08, 0.38), vec3(1.0, 0.7, 0.36), vec3(0.98, 0.45, 0.32));
-  vec3 c = mix(skyLow, skyMid, sst(0.0, 0.45, sy));
-  c = mix(c, skyTop, sst(0.35, 1.0, sy));
+  // Water moves: a ripple across the bay that grows toward the viewer.
+  float waterHere = texture(uMaskTex, clamp(tuv, 0.0, 1.0)).b * inImg;
+  float depth = clamp((HORIZON - iuv.y) / HORIZON, 0.0, 1.0);
+  float wave = vnoise(vec2(q.x * 0.012, q.y * (0.25 / (0.06 + depth)) + now * 0.6)) - 0.5;
+  tuv.x += wave * 0.006 * (0.25 + depth) * waterHere;
+  tuv.y += wave * 0.002 * depth * waterHere;
+  tuv = clamp(tuv, 0.0, 1.0);
 
-  // Stars come out at night and at dusk.
-  vec2 sc = floor(q / 3.0);
-  float star = step(0.9965, hash(sc.x, sc.y, 21.0)) * (0.6 + 0.4 * sin(now * 0.9 + hash(sc.x, sc.y, 22.0) * TAU));
-  c += vec3(0.9, 0.9, 1.0) * star * sst(0.15, 0.7, sy) * pickf(L, 0.0, 0.8, 0.0, 0.55);
+  vec4 mk = texture(uMaskTex, tuv);
+  float sky = iuv.y > 1.0 ? 1.0 : mix(1.0, sst(0.35, 0.75, mk.r), inImg);
+  float water = sst(0.35, 0.75, mk.b) * inImg;
+  vec3 dayPx = texture(uDayTex, tuv).rgb;
+  vec3 nightPx = texture(uNightTex, tuv).rgb;
 
-  // Sun, sunset sun, or moon.
-  vec2 sunP = vec2(W * pickf(L, 0.74, 0.34, 0.6, 0.6), pickf(L, H * 0.84, H * 0.82, y0 + H * 0.07, y0 - H * 0.2));
-  float sunR = pickf(L, H * 0.035, H * 0.03, H * 0.15, H * 0.12);
-  float sd = length(q - sunP);
-  float disc = sst(sunR + 1.0, sunR - 1.0, sd) * step(y0, q.y);
-  // The golden-hour sun is cut by bands across its lower half.
-  float below = (sunP.y - q.y) / sunR;
-  float bands = 1.0 - step(0.0, below) * step(fract(below * 4.5 + now * 0.05), 0.12 + 0.5 * below) * L.gold;
-  vec3 sunCol = pick(L, vec3(1.0, 0.98, 0.88), vec3(0.95, 0.93, 1.0), mix(vec3(1.0, 0.3, 0.55), vec3(1.0, 0.92, 0.45), sst(-1.0, 1.0, (q.y - sunP.y) / sunR)), vec3(0.0));
-  float crater = (fbm(q / 9.0) - 0.5) * 0.25 * L.night;
-  c = mix(c, sunCol * (1.0 + crater), disc * bands);
-  float halo = exp(-max(sd - sunR, 0.0) / (sunR * pickf(L, 3.0, 2.5, 1.4, 1.0)));
-  c += pick(L, vec3(1.0, 0.95, 0.75) * 0.35, vec3(0.6, 0.5, 0.9) * 0.18, vec3(1.0, 0.5, 0.35) * 0.5, vec3(0.0)) * halo * step(y0, q.y);
+  // ── The sky, from the sun ──
+  float elev = (q.y - horizonY) / pxPerDeg;
+  float altN = clamp(elev / 60.0, 0.0, 1.0);
+  vec3 zen = byAlt(sunH, vec3(0.2, 0.48, 0.86), vec3(0.27, 0.45, 0.78), vec3(0.24, 0.26, 0.52), vec3(0.11, 0.1, 0.3), vec3(0.035, 0.04, 0.13), vec3(0.008, 0.01, 0.035));
+  vec3 hor = byAlt(sunH, vec3(0.68, 0.84, 0.96), vec3(1.0, 0.8, 0.55), vec3(1.0, 0.5, 0.3), vec3(0.88, 0.36, 0.42), vec3(0.3, 0.14, 0.3), vec3(0.06, 0.05, 0.11));
+  vec3 skyCol = mix(hor, zen, pow(altN, 0.55));
 
-  // Clouds drifting across, lit from below in the evening.
-  float cl = fbm(q / vec2(420.0, 95.0) + vec2(now * 0.006, 0.0));
-  float band = sst(0.25, 0.45, sy) * sst(0.95, 0.65, sy);
-  float cover = sst(0.5, 0.75, cl) * band;
-  vec3 cloudCol = pick(L, vec3(1.0), vec3(0.2, 0.06, 0.28), mix(vec3(1.0, 0.55, 0.5), vec3(0.6, 0.3, 0.5), sy), vec3(0.5, 0.22, 0.42));
-  c = mix(c, cloudCol, cover * pickf(L, 0.8, 0.6, 0.75, 0.7));
+  // A glow round the sun's bearing, strongest low down at sunset.
+  vec2 sunP = vec2(o.x + azToX(uSunAz) * D.x, bodyY(sunH, horizonY, pxPerDeg, avail));
+  float sunDist = length(q - sunP);
+  float lowSun = sst(25.0, 0.0, sunH) * sst(-10.0, -1.0, sunH);
+  float bearing = exp(-pow((q.x - sunP.x) / (D.x * 0.35), 2.0)) * exp(-max(elev, 0.0) / 18.0);
+  skyCol += vec3(1.0, 0.55, 0.3) * bearing * lowSun * 0.55;
+  skyCol += vec3(1.0, 0.92, 0.8) * exp(-sunDist / (pxPerDeg * 3.0)) * sst(-3.0, 2.0, sunH) * 0.6;
 
-  // The skyline, in silhouette against the sky.
-  vec4 sk = skyline(q, y0, n, now, glow);
-  vec3 bldg = pick(L, vec3(0.56, 0.66, 0.75), vec3(0.06, 0.03, 0.13), vec3(0.36, 0.14, 0.32), vec3(0.12, 0.06, 0.2));
-  c = mix(c, bldg + sk.rgb, sk.a);
+  // The city's glow on the horizon after dark.
+  float lightsOn = sst(3.0, -4.0, sunH);
+  skyCol += vec3(0.5, 0.22, 0.35) * exp(-max(elev, 0.0) / 6.0) * lightsOn * 0.22;
 
-  // ── Ocean ──
-  if (q.y < y0 && q.y > shoreY) {
-    float d = clamp((y0 - q.y) / (y0 - H * 0.08), 0.0, 1.0);
-    vec3 far = pick(L, vec3(0.38, 0.78, 0.84), vec3(0.16, 0.04, 0.24), vec3(0.85, 0.42, 0.5), vec3(0.3, 0.13, 0.36));
-    vec3 near = pick(L, vec3(0.06, 0.52, 0.66), vec3(0.03, 0.01, 0.07), vec3(0.24, 0.1, 0.3), vec3(0.08, 0.04, 0.14));
-    c = mix(far, near, sst(0.0, 1.0, d));
-    // Waves and glints, laid out on a flat sea in perspective: crests run
-    // across the view and crowd together toward the horizon.
-    float pz = 1.0 / (0.05 + d);
-    vec2 sea = vec2((q.x - W * 0.5) * pz * 0.0045, pz * 1.6);
-    float wv = vnoise(vec2(sea.x * 0.7, sea.y * 2.4 + now * 0.45));
-    float wv2 = vnoise(vec2(sea.x * 1.6 + 7.0, sea.y * 4.1 - now * 0.3));
-    float ripple = wv * 0.6 + wv2 * 0.4;
-    c *= 0.92 + 0.16 * ripple;
-    float glints = sst(0.68, 0.86, ripple);
-    float path = exp(-pow((q.x - sunP.x) / (sunR * 0.8 + 220.0 * d), 2.0));
-    vec3 glintCol = pick(L, vec3(1.0, 0.98, 0.9), vec3(0.85, 0.82, 1.0), vec3(1.0, 0.75, 0.45), vec3(1.0, 0.5, 0.45));
-    c += glintCol * glints * path * pickf(L, 0.9, 0.55, 1.1, 0.35);
-    c += glintCol * glints * pickf(L, 0.12, 0.0, 0.05, 0.0);
-    // The skyline's lights, smeared across the water.
-    vec2 m = vec2(q.x + sin((y0 - q.y) * 0.3 + now * 1.1) * (1.5 + 5.0 * d), y0 + (y0 - q.y) * 1.25);
-    vec4 refl = skyline(m, y0, n, now, glow);
-    c += refl.rgb * 0.45 * (1.0 - d) * (0.7 + 0.6 * ripple);
+  // Stars, washed out near the horizon by the city.
+  float dark = sst(-8.0, -16.0, sunH);
+  vec2 sc = floor(q / 2.5);
+  float star = step(0.9975, hash(sc.x, sc.y, 21.0)) * (0.6 + 0.4 * sin(now * 0.8 + hash(sc.x, sc.y, 22.0) * TAU));
+  skyCol += vec3(0.9, 0.92, 1.0) * star * dark * sst(4.0, 25.0, elev) * 0.8;
+
+  // Clouds: soft banks drifting along, lit by whatever light there is.
+  vec2 cp = vec2(q.x / pxPerDeg * 0.09 + now * 0.004, elev * 0.22);
+  float cl = fbm(cp + vec2(0.0, 3.0));
+  float band = sst(2.0, 10.0, elev) * sst(45.0, 18.0, elev);
+  float cover = sst(0.52, 0.78, cl) * band;
+  vec3 cloudLit = byAlt(sunH, vec3(1.0), vec3(1.0, 0.86, 0.7), vec3(1.0, 0.55, 0.45), vec3(0.75, 0.38, 0.5), vec3(0.2, 0.12, 0.22), vec3(0.07, 0.07, 0.1));
+
+  // The sun's disc, half hidden by any cloud in front.
+  float sunR = pxPerDeg * 1.1 * (1.0 + 0.3 * sst(8.0, 0.0, sunH));
+  vec3 sunDisc = mix(vec3(1.0, 0.45, 0.25), vec3(1.0, 0.98, 0.9), sst(0.0, 12.0, sunH));
+  skyCol = mix(skyCol, sunDisc, sst(sunR + 1.0, sunR - 1.0, sunDist) * step(-1.5, sunH));
+
+  // The moon, in its phase.
+  vec2 moonP = vec2(o.x + azToX(uMoonAz) * D.x, bodyY(uMoonAlt, horizonY, pxPerDeg, avail));
+  float moonR = pxPerDeg * 1.25;
+  vec2 mrel = (q - moonP) / moonR;
+  float md = length(mrel);
+  float moonUp = sst(-1.0, 1.0, uMoonAlt);
+  float daylight = sst(-4.0, 10.0, sunH);
+  if (md < 1.2) {
+    float waxing = step(uMoonPhase, 0.5);
+    float tx = cos(TAU * uMoonPhase) * sqrt(max(1.0 - mrel.y * mrel.y, 0.0));
+    float side = mix(-mrel.x, mrel.x, waxing);
+    float lit = sst(tx - 0.05, tx + 0.05, side);
+    float disc = sst(1.0 + 1.5 / moonR, 1.0 - 1.5 / moonR, md);
+    float maria = 0.84 + 0.16 * fbm(mrel * 2.2 + 4.0);
+    vec3 moonCol = vec3(0.96, 0.95, 0.9) * maria;
+    // The dark part of the moon hides the stars behind it.
+    vec3 unlit = mix(skyCol, zen * 0.9, 0.85);
+    skyCol = mix(skyCol, mix(unlit, moonCol, lit * mix(1.0, 0.4, daylight)), disc * moonUp);
   }
+  float fullness = 1.0 - abs(uMoonPhase - 0.5) * 2.0;
+  float moonBright = moonUp * fullness * dark;
+  skyCol += vec3(0.6, 0.65, 0.8) * exp(-max(md - 1.0, 0.0) * 2.5) * 0.12 * moonBright * step(1.0, md);
 
-  // ── Beach ──
-  float run = 5.0 * sin(now * 0.5 + q.x * 0.002);
-  if (q.y <= shoreY + run) {
-    vec3 sand = pick(L, vec3(0.96, 0.84, 0.64), vec3(0.11, 0.06, 0.18), vec3(0.8, 0.5, 0.38), vec3(0.22, 0.12, 0.25));
-    float grain = hash(floor(q.x / 1.5), floor(q.y / 1.5), 31.0) - 0.5;
-    c = sand * (1.0 + grain * 0.06) * (0.9 + 0.1 * sst(0.0, H * 0.1, q.y));
-  }
-  float foam = sst(3.5, 0.0, abs(q.y - (shoreY + run))) * (0.6 + 0.4 * vnoise(vec2(q.x * 0.05, now * 0.4)));
-  c = mix(c, pick(L, vec3(1.0), vec3(0.75, 0.55, 0.95), vec3(1.0, 0.85, 0.75), vec3(0.85, 0.6, 0.8)), foam * pickf(L, 0.75, 0.4, 0.6, 0.45));
+  skyCol = mix(skyCol, cloudLit * (0.85 + 0.3 * cl) + vec3(0.25, 0.1, 0.18) * lightsOn * 0.4, cover * 0.85);
 
-  // ── Palms, in front of everything ──
-  float pa = 0.0;
-  pa = max(pa, palm(q, vec2(W * 0.06, H * 0.05), H * 0.62, 0.22, 0.0, now));
-  pa = max(pa, palm(q, vec2(W * 0.16, H * 0.08), H * 0.42, 0.12, 2.1, now));
-  pa = max(pa, palm(q, vec2(W * 0.95, H * 0.06), H * 0.55, -0.24, 4.3, now));
-  vec3 palmCol = pick(L, vec3(0.1, 0.3, 0.24), vec3(0.02, 0.01, 0.05), vec3(0.17, 0.06, 0.18), vec3(0.05, 0.02, 0.09));
-  c = mix(c, palmCol, pa);
+  // ── The painting, relit ──
+  vec3 amb = byAlt(sunH, vec3(1.0), vec3(1.0, 0.84, 0.66) * 0.96, vec3(0.98, 0.62, 0.5) * 0.74, vec3(0.6, 0.45, 0.62) * 0.4, vec3(0.26, 0.24, 0.42) * 0.17, vec3(0.16, 0.18, 0.3) * 0.075);
+  amb += vec3(0.45, 0.5, 0.65) * moonBright * 0.05;
+  // Windows come on through dusk, unevenly, and twinkle a little.
+  vec2 wc = floor(tuv * vec2(420.0, 210.0));
+  float onAt = 0.1 + 0.9 * hash(wc.x, wc.y, 7.0);
+  float wins = sst(onAt - 0.06, onAt + 0.06, lightsOn * 1.1) * (0.82 + 0.18 * vnoise(wc * 0.37 + now * 0.25));
+  vec3 land = dayPx * amb + nightPx * wins * 1.15;
 
-  // ── The pointer's light ──
-  c += pick(L, vec3(1.0, 0.9, 0.7) * 0.06, vec3(1.0, 0.2, 0.7) * 0.1, vec3(1.0, 0.6, 0.4) * 0.08, vec3(1.0, 0.35, 0.6) * 0.09) * glow;
+  // ── The water: a moving mirror of the sky over the painted bay ──
+  float mirrorElev = (horizonY - q.y) / pxPerDeg * 1.2;
+  vec3 reflSky = mix(hor, zen, pow(clamp(mirrorElev / 60.0, 0.0, 1.0), 0.55));
+  reflSky += vec3(1.0, 0.55, 0.3) * exp(-pow((q.x - sunP.x) / (D.x * 0.3), 2.0)) * lowSun * 0.45;
+  vec3 waterCol = mix(dayPx * amb, reflSky * 0.85, 0.45 + 0.3 * depth);
+  // Sun and moon glitter on the water, broken up by the waves.
+  float glints = sst(0.62, 0.86, vnoise(vec2(q.x * 0.08, q.y * (0.9 / (0.08 + depth)) + now * 1.2)));
+  float sunPath = exp(-pow((q.x - sunP.x) / (pxPerDeg * (1.5 + 8.0 * depth)), 2.0)) * sst(-2.0, 3.0, sunH) * (1.0 - sst(30.0, 60.0, sunH));
+  float moonPath = exp(-pow((q.x - moonP.x) / (pxPerDeg * (1.0 + 6.0 * depth)), 2.0)) * moonBright;
+  waterCol += mix(vec3(1.0, 0.7, 0.4), vec3(1.0, 0.95, 0.85), sst(0.0, 15.0, sunH)) * glints * sunPath * 0.9;
+  waterCol += vec3(0.85, 0.88, 0.95) * glints * moonPath * 0.55;
+  waterCol += nightPx * wins * 1.1 * (0.75 + 0.5 * glints);
+
+  vec3 c = mix(land, waterCol, water);
+  c = mix(c, skyCol, sky);
+
+  // ── Hover: a little warm light ──
+  c += vec3(1.0, 0.45, 0.6) * 0.06 * glow * mix(0.6, 1.4, lightsOn);
 
   // ── A click: patrol lights somewhere behind you ──
-  // No source on screen. The light washes in from the viewer's side: red
-  // from the lower left, blue from the lower right, alternating slowly and
-  // softly, strongest at the bottom edge and on the foreground palms and
-  // sand, fading as it reaches back toward the horizon.
+  // No source on screen: red washes in from the lower left, blue from the
+  // lower right, strongest on the sand and palms nearest you.
   float siren = 0.0;
   float phase = 0.0;
   for (int i = 0; i < 4; i++) {
@@ -286,25 +242,19 @@ void main() {
   if (siren > 0.0) {
     float swing = 0.5 + 0.5 * sin(phase * TAU * 1.3);
     float fromBehind = mix(1.0, 0.25, sst(0.0, 0.85, uv.y));
-    float leftSide = mix(1.25, 0.45, uv.x);
-    float rightSide = mix(0.45, 1.25, uv.x);
-    vec3 red = vec3(1.0, 0.12, 0.16) * leftSide * swing;
-    vec3 blue = vec3(0.14, 0.32, 1.0) * rightSide * (1.0 - swing);
-    vec3 light = (red + blue) * fromBehind;
-    float strength = pickf(L, 0.11, 0.24, 0.14, 0.21);
-    c += light * strength * siren;
-    // The foreground catches it hardest.
-    c += light * pa * 0.2 * siren;
+    vec3 red = vec3(1.0, 0.12, 0.16) * mix(1.25, 0.45, uv.x) * swing;
+    vec3 blue = vec3(0.14, 0.32, 1.0) * mix(0.45, 1.25, uv.x) * (1.0 - swing);
+    float near = (1.0 - sky) * (1.0 - water) * sst(HORIZON, 0.05, iuv.y);
+    c += (red + blue) * fromBehind * siren * (mix(0.11, 0.24, lightsOn) + near * 0.2);
   }
 
   // Calmer behind the reading column, darker toward the corners.
   float middle = sst(0.32, 0.08, abs(uv.x - 0.5));
   float edge = sst(1.3, 0.3, length((uv - 0.5) * vec2(1.0, 1.3)));
-  float dark = pickf(L, 0.0, 1.0, 0.0, 1.0);
-  vec3 wash = pick(L, vec3(1.0, 0.96, 0.92), vec3(0.0), vec3(1.0, 0.92, 0.82), vec3(0.0));
-  c = mix(c, wash, middle * 0.14 * (1.0 - dark));
-  c *= 1.0 - middle * 0.28 * dark;
-  c *= mix(mix(0.85, 0.6, dark), 1.0, edge);
+  float bright = sst(-6.0, 6.0, sunH);
+  c = mix(c, vec3(1.0, 0.97, 0.94), middle * 0.12 * bright);
+  c *= 1.0 - middle * 0.25 * (1.0 - bright);
+  c *= mix(mix(0.6, 0.86, bright), 1.0, edge);
 
   outColor = vec4(clamp(c, 0.0, 1.0), 1.0);
 }

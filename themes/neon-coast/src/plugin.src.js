@@ -1,16 +1,17 @@
 /**
  * Neon Coast for Hermes Desktop.
  *
- * A Florida coast drawn live behind the conversation: palms swaying on the
- * beach, an ocean full of glints, and a skyline whose windows and neon trim
- * light up as the sun goes down. Hover for heat shimmer and a little light;
- * click the background and patrol lights wash the window, as if a car had
- * pulled up behind you.
+ * A painted Florida coast behind the conversation, lit by the real sky: the
+ * sun and moon are where they actually are for you right now, the moon in
+ * tonight's phase. The city's windows and neon come on as the sun goes down,
+ * the bay mirrors the sky and glitters, palms stir and clouds drift. Hover
+ * for heat shimmer; click the background and patrol lights wash the window,
+ * as if a car had pulled up behind you.
  *
- * Two themes, each with a light and a dark face, so the app's own
- * Light / Dark / System switch picks the look:
- *   neon-coast         daylight beach (light) / neon night (dark)
- *   neon-coast-sunset  golden hour (light)    / dusk (dark)
+ * Two themes. The app's Light / Dark / System switch picks the colours of
+ * the window around the scene; the scene itself follows the sky.
+ *   neon-coast         the live sky
+ *   neon-coast-sunset  a sunset that never quite ends
  *
  * Headings use Pricedown when it is installed on the computer (it is not
  * bundled: its free licence covers your own machine only), and fall back to
@@ -27,7 +28,7 @@ import { useEffect } from 'react'
 import { jsx } from 'react/jsx-runtime'
 
 const ID = 'neon-coast'
-const VERSION = '0.1.0'
+const VERSION = '0.2.0'
 
 // ENGINE-BEGIN
 const FRAG = `__FRAG__`
@@ -89,10 +90,34 @@ function makeEngine(canvas, frag) {
     return locs.get(name)
   }
 
+  // The painted layers. Each starts as one dark pixel until its image loads.
+  const units = {}
+  const texture = (name, unit) => {
+    const tex = gl.createTexture()
+    gl.activeTexture(gl.TEXTURE0 + unit)
+    gl.bindTexture(gl.TEXTURE_2D, tex)
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([0, 0, 0, 255]))
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+    gl.uniform1i(u(name), unit)
+    units[name] = { tex, unit }
+  }
+
   const st = { w: 1, h: 1, dpr: 1, hx: -1e5, hy: -1e5, presence: 0, target: 0, over: 0, presses: [] }
   const pressBuf = new Float32Array(16)
 
   return {
+    /** Make a sampler uniform available, then fill it from an image when ready. */
+    texture,
+    upload(name, img) {
+      const t = units[name]
+      gl.activeTexture(gl.TEXTURE0 + t.unit)
+      gl.bindTexture(gl.TEXTURE_2D, t.tex)
+      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true)
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img)
+    },
     resize(w, h, dpr) {
       st.w = Math.max(1, w)
       st.h = Math.max(1, h)
@@ -148,13 +173,121 @@ function makeEngine(canvas, frag) {
     }
   }
 }
+
+// ── Where the sun and moon are ─────────────────────────────────────────────
+//
+// Low-precision formulas (after Meeus, as used by SunCalc): good to a fraction
+// of a degree, plenty for a sky. Angles out are degrees; azimuth is a compass
+// bearing, 0 north, 90 east.
+
+const RAD = Math.PI / 180
+const E = RAD * 23.4397
+
+function skyNow(date, lat, lon) {
+  const d = date.valueOf() / 86400000 - 0.5 + 2440588 - 2451545
+  const lw = RAD * -lon
+  const phi = RAD * lat
+  const ra = (l, b) => Math.atan2(Math.sin(l) * Math.cos(E) - Math.tan(b) * Math.sin(E), Math.cos(l))
+  const dec = (l, b) => Math.asin(Math.sin(b) * Math.cos(E) + Math.cos(b) * Math.sin(E) * Math.sin(l))
+  const sidereal = RAD * (280.16 + 360.9856235 * d) - lw
+  const place = (r, dc) => {
+    const H = sidereal - r
+    const alt = Math.asin(Math.sin(phi) * Math.sin(dc) + Math.cos(phi) * Math.cos(dc) * Math.cos(H))
+    const az = Math.atan2(Math.sin(H), Math.cos(H) * Math.sin(phi) - Math.tan(dc) * Math.cos(phi))
+    return [alt / RAD, ((az / RAD + 180) % 360 + 360) % 360]
+  }
+
+  // Sun
+  const M = RAD * (357.5291 + 0.98560028 * d)
+  const C = RAD * (1.9148 * Math.sin(M) + 0.02 * Math.sin(2 * M) + 0.0003 * Math.sin(3 * M))
+  const sunL = M + C + RAD * 102.9372 + Math.PI
+  const sunRa = ra(sunL, 0)
+  const sunDec = dec(sunL, 0)
+  const [sunAlt, sunAz] = place(sunRa, sunDec)
+
+  // Moon
+  const Lm = RAD * (218.316 + 13.176396 * d)
+  const Mm = RAD * (134.963 + 13.064993 * d)
+  const F = RAD * (93.272 + 13.22935 * d)
+  const ml = Lm + RAD * 6.289 * Math.sin(Mm)
+  const mb = RAD * 5.128 * Math.sin(F)
+  const mRa = ra(ml, mb)
+  const mDec = dec(ml, mb)
+  let [moonAlt, moonAz] = place(mRa, mDec)
+  moonAlt += 0.017 / Math.tan((moonAlt + 10.26 / (moonAlt + 5.1)) * RAD) // refraction
+
+  // Phase from the sun-moon elongation: 0 new, 0.5 full.
+  const phi2 = Math.acos(Math.sin(sunDec) * Math.sin(mDec) + Math.cos(sunDec) * Math.cos(mDec) * Math.cos(sunRa - mRa))
+  const inc = Math.atan2(149598000 * Math.sin(phi2), 385001 - 149598000 * Math.cos(phi2))
+  const angle = Math.atan2(Math.cos(sunDec) * Math.sin(sunRa - mRa), Math.sin(sunDec) * Math.cos(mDec) - Math.cos(sunDec) * Math.sin(mDec) * Math.cos(sunRa - mRa))
+  const moonPhase = 0.5 + (0.5 * inc * (angle < 0 ? -1 : 1)) / Math.PI
+
+  return { uSunAlt: sunAlt, uSunAz: sunAz, uMoonAlt: moonAlt, uMoonAz: moonAz, uMoonPhase: moonPhase }
+}
 // ENGINE-END
 
+// The painted coast (original artwork made for this theme), inlined by build.py.
+const ART = { uDayTex: '__ART_DAY__', uNightTex: '__ART_NIGHT__', uMaskTex: '__ART_MASK__' }
+
+// ── Where you are, roughly ─────────────────────────────────────────────────
+//
+// The live sky needs a latitude and longitude. Nothing is asked for and
+// nothing leaves the machine: it is read from the computer's time zone, which
+// is close enough for sunset to land within a few minutes.
+
+const ZONES = {
+  'America/New_York': [40.7, -74], 'America/Detroit': [42.3, -83], 'America/Toronto': [43.7, -79.4],
+  'America/Chicago': [41.9, -87.6], 'America/Denver': [39.7, -105], 'America/Phoenix': [33.4, -112],
+  'America/Los_Angeles': [34.05, -118.2], 'America/Vancouver': [49.3, -123.1], 'America/Anchorage': [61.2, -149.9],
+  'Pacific/Honolulu': [21.3, -157.9], 'America/Mexico_City': [19.4, -99.1], 'America/Sao_Paulo': [-23.5, -46.6],
+  'America/Argentina/Buenos_Aires': [-34.6, -58.4], 'Europe/London': [51.5, -0.1], 'Europe/Dublin': [53.3, -6.3],
+  'Europe/Paris': [48.9, 2.35], 'Europe/Berlin': [52.5, 13.4], 'Europe/Madrid': [40.4, -3.7], 'Europe/Rome': [41.9, 12.5],
+  'Europe/Amsterdam': [52.4, 4.9], 'Europe/Stockholm': [59.3, 18.1], 'Europe/Moscow': [55.8, 37.6], 'Africa/Cairo': [30, 31.2],
+  'Africa/Johannesburg': [-26.2, 28], 'Asia/Dubai': [25.2, 55.3], 'Asia/Kolkata': [19.1, 72.9], 'Asia/Singapore': [1.35, 103.8],
+  'Asia/Shanghai': [31.2, 121.5], 'Asia/Hong_Kong': [22.3, 114.2], 'Asia/Tokyo': [35.7, 139.7], 'Asia/Seoul': [37.6, 127],
+  'Australia/Sydney': [-33.9, 151.2], 'Australia/Melbourne': [-37.8, 145], 'Australia/Perth': [-31.95, 115.9],
+  'Pacific/Auckland': [-36.85, 174.8]
+}
+
+function whereAmI() {
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || ''
+
+  if (ZONES[zone]) {
+    return ZONES[zone]
+  }
+
+  // Unknown zone: longitude from the standard offset, a temperate latitude
+  // on the right side of the equator.
+  const jan = new Date(new Date().getFullYear(), 0, 1).getTimezoneOffset()
+  const jul = new Date(new Date().getFullYear(), 6, 1).getTimezoneOffset()
+  const south = /^(Australia|Antarctica|Pacific\/(Auckland|Fiji))|America\/(Argentina|Santiago|Sao_Paulo|Montevideo)|Africa\/(Johannesburg|Maputo)/.test(zone)
+
+  return [south ? -33 : 38, -Math.max(jan, jul) / 4]
+}
+
 // ── Looks ───────────────────────────────────────────────────────────────────
+//
+// live: the sky follows the real sun and moon where you are.
+// sunset: the sun is always going down, slowly, over and over.
 
 const LOOKS = {
-  'neon-coast': { scene: 0, sound: 'coast' },
-  'neon-coast-sunset': { scene: 1, sound: 'sunset' }
+  'neon-coast': { sky: 'live', sound: 'coast' },
+  'neon-coast-sunset': { sky: 'sunset', sound: 'sunset' }
+}
+
+/** The sky's uniforms for a look at a moment. */
+function skyFor(look, date, place) {
+  const real = skyNow(date, place[0], place[1])
+
+  if (look.sky === 'live') {
+    return real
+  }
+
+  // A held sunset: the sun sinks from 9 degrees to 4 below over twelve
+  // minutes, then the scene fades back to the start, low in the west. The
+  // moon keeps its real phase and sits up in the south-east.
+  const cycle = (date.valueOf() / 1000 / 720) % 1
+  return { uSunAlt: 9 - 13 * cycle, uSunAz: 262, uMoonAlt: 24, uMoonAz: 140, uMoonPhase: real.uMoonPhase }
 }
 
 // Pricedown first for anyone who has it installed; Rammetto One for everyone else.
@@ -308,7 +441,7 @@ const THEMES = [
   {
     name: 'neon-coast',
     label: 'Neon Coast',
-    description: 'Palms, ocean and a neon skyline: daylight beach by day, neon night in dark mode',
+    description: 'A painted coast under the real sky: live sun, moon and city lights',
     colors: DAYLIGHT,
     darkColors: NIGHT,
     typography: TYPE,
@@ -317,7 +450,7 @@ const THEMES = [
   {
     name: 'neon-coast-sunset',
     label: 'Neon Coast Sunset',
-    description: 'The coast at golden hour, and at dusk in dark mode',
+    description: 'The painted coast at sunset, the sun forever going down',
     colors: GOLDEN,
     darkColors: DUSK,
     typography: TYPE,
@@ -487,6 +620,24 @@ function createBackdrops(onError, onPress) {
   const start = performance.now()
   let look = null
   let day = 0
+  const place = whereAmI()
+  let skyCache = null
+  let skyAt = 0
+  // Decode the painted layers once, then share them with every canvas.
+  const art = Object.entries(ART).map(([name, src]) => {
+    const img = new Image()
+    const entry = { name, img, ready: false }
+    img.onload = () => {
+      entry.ready = true
+      for (const e of entries.values()) {
+        e.engine.upload(name, img)
+        e.dirty = true
+      }
+      drawAll(true)
+    }
+    img.src = src
+    return entry
+  })
   let raf = 0
   let last = 0
   let failed = false
@@ -495,7 +646,15 @@ function createBackdrops(onError, onPress) {
 
   const clock = () => (performance.now() - start) / 1000
 
-  const uniforms = () => ({ uDay: day, uScene: look.scene })
+  // The sun moves a quarter of a degree a minute, so ten seconds is fine.
+  const uniforms = () => {
+    const ms = Date.now()
+    if (!skyCache || ms - skyAt > 10000 || skyCache.look !== look) {
+      skyCache = { look, values: skyFor(look, new Date(ms), place) }
+      skyAt = ms
+    }
+    return skyCache.values
+  }
 
   const drawAll = (force = false) => {
     const now = clock()
@@ -570,6 +729,13 @@ function createBackdrops(onError, onPress) {
     }
 
     surface.prepend(canvas)
+
+    for (const a of art) {
+      engine.texture(a.name, Object.keys(ART).indexOf(a.name))
+      if (a.ready) {
+        engine.upload(a.name, a.img)
+      }
+    }
 
     const entry = { canvas, engine, dirty: true }
 
@@ -720,6 +886,12 @@ function createBackdrops(onError, onPress) {
   document.addEventListener('visibilitychange', onVisible)
   reduce.addEventListener?.('change', onMotion)
   const timer = setInterval(sync, 500)
+  // With Reduce Motion the scene is a still, but the sky still keeps time.
+  const skyTimer = setInterval(() => {
+    if (reduce.matches && look) {
+      drawAll(true)
+    }
+  }, 60000)
   sync()
 
   return {
@@ -727,6 +899,7 @@ function createBackdrops(onError, onPress) {
     setSound,
     dispose() {
       clearInterval(timer)
+      clearInterval(skyTimer)
       document.removeEventListener('visibilitychange', onVisible)
       reduce.removeEventListener?.('change', onMotion)
       cancelAnimationFrame(raf)
@@ -841,11 +1014,11 @@ function TitlebarControl() {
 }
 
 const PALETTE_LOOKS = [
-  ['night', 'Neon night', 'neon-coast', 'dark'],
-  ['day', 'Daylight beach', 'neon-coast', 'light'],
-  ['coast-auto', 'Coast, following the system', 'neon-coast', 'system'],
-  ['golden', 'Golden hour', 'neon-coast-sunset', 'light'],
-  ['dusk', 'Dusk', 'neon-coast-sunset', 'dark'],
+  ['live-dark', 'Live sky, dark window', 'neon-coast', 'dark'],
+  ['live-light', 'Live sky, light window', 'neon-coast', 'light'],
+  ['live-auto', 'Live sky, following the system', 'neon-coast', 'system'],
+  ['sunset-light', 'Sunset, golden window', 'neon-coast-sunset', 'light'],
+  ['sunset-dark', 'Sunset, dusk window', 'neon-coast-sunset', 'dark'],
   ['sunset-auto', 'Sunset, following the system', 'neon-coast-sunset', 'system']
 ]
 
