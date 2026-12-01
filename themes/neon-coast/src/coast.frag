@@ -115,11 +115,25 @@ void main() {
 
   vec2 iuv = (q - o) / D;
   float inImg = step(0.0, iuv.x) * step(iuv.x, 1.0) * step(iuv.y, 1.0);
-  // Palms at the edges stir in the breeze: the higher, the more.
-  float palmZone = max(sst(0.26, 0.18, iuv.x), sst(0.8, 0.88, iuv.x));
-  float lift = sst(0.15, 0.95, iuv.y);
-  float breeze = sin(now * 0.8 + iuv.y * 5.0) * 0.6 + sin(now * 1.9 + iuv.y * 13.0) * 0.25;
-  vec2 tuv = iuv + vec2(breeze * 0.0022 * palmZone * lift, 0.0);
+  // ── Wind in the palms and grass ──
+  // The mask's green channel marks the foreground plants; a blurred read of
+  // it moves each plant as one piece. Palms bend in slow gusts, more the
+  // higher up (the crowns swing, the trunks barely move), and their leaves
+  // flutter. Grass ripples quickly in place.
+  vec2 cuv = clamp(iuv, 0.0, 1.0);
+  float plant = textureLod(uMaskTex, cuv, 4.0).g * inImg;
+  vec2 tuv = iuv;
+  if (plant > 0.002) {
+    float up = sst(0.1, 0.95, iuv.y);
+    float gust = 0.55 + 0.45 * sin(now * 0.31 + iuv.x * 2.0) * sin(now * 0.17 + 1.3);
+    float bend = sin(now * 0.85 + iuv.x * 3.0) * 0.65 + sin(now * 1.6 + iuv.y * 5.0 + iuv.x * 4.0) * 0.35;
+    vec2 fl = vec2(vnoise(iuv * vec2(70.0, 45.0) + now * vec2(2.6, 1.9)), vnoise(iuv * vec2(55.0, 70.0) - now * vec2(2.1, 2.7))) - 0.5;
+    vec2 d = vec2(bend * gust * up * 0.0085, -abs(bend) * gust * up * up * 0.0022);
+    d += fl * vec2(0.0022, 0.0016) * up * (0.6 + gust);
+    float grass = sst(0.16, 0.04, iuv.y);
+    d.x += grass * (sin(now * 2.3 + iuv.x * 47.0) * 0.003 + fl.x * 0.0035);
+    tuv -= d * plant;
+  }
 
   // Water moves: a ripple across the bay that grows toward the viewer.
   float waterHere = texture(uMaskTex, clamp(tuv, 0.0, 1.0)).b * inImg;

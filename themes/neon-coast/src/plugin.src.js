@@ -117,6 +117,9 @@ function makeEngine(canvas, frag) {
       gl.bindTexture(gl.TEXTURE_2D, t.tex)
       gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true)
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img)
+      // Mipmaps give the shader cheap blurred reads (the plants' wind weight).
+      gl.generateMipmap(gl.TEXTURE_2D)
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR)
     },
     resize(w, h, dpr) {
       st.w = Math.max(1, w)
