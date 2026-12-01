@@ -201,8 +201,9 @@ void main() {
     float disc = sst(1.0 + 1.5 / moonR, 1.0 - 1.5 / moonR, md);
     float maria = 0.84 + 0.16 * fbm(mrel * 2.2 + 4.0);
     vec3 moonCol = vec3(0.96, 0.95, 0.9) * maria;
-    // The dark part of the moon hides the stars behind it.
-    vec3 unlit = mix(skyCol, zen * 0.9, 0.85);
+    // Once it is properly dark, the unlit part of the moon hides the stars
+    // behind it; in twilight it simply vanishes into the sky.
+    vec3 unlit = mix(skyCol, zen * 0.9, 0.85 * dark);
     skyCol = mix(skyCol, mix(unlit, moonCol, lit * mix(1.0, 0.4, daylight)), disc * moonUp);
   }
   float fullness = 1.0 - abs(uMoonPhase - 0.5) * 2.0;

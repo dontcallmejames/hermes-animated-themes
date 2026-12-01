@@ -6,10 +6,17 @@ A painted Florida coast behind your conversation, under the real sky. The sun an
 
 ## The looks
 
-Two themes. Pick one in **Settings → Appearance**. The app's Light / Dark / System switch sets the colours of the window around the scene, and the scene itself follows the sky. You can also use the `Neon Coast: …` commands in `Ctrl+K` / `⌘K`.
+Five themes. Pick one in **Settings → Appearance**. The app's Light / Dark / System switch sets the colours of the window around the scene. You can also use the `Neon Coast: …` commands in `Ctrl+K` / `⌘K`.
 
 - **Neon Coast**: the live sky. Day, sunset, dusk, night and dawn arrive when they really do where you are.
 - **Neon Coast Sunset**: a sunset that never quite ends. The sun sinks behind the city over twelve minutes, then starts again.
+- **Neon Coast Day**, **Neon Coast Dusk**, **Neon Coast Night**: the sky held at one time of day, whatever the clock says. Dusk has a young crescent moon over the city and Night a bright gibbous moon; each drifts a little. The water, clouds, palms and city lights keep moving as usual.
+
+| Day | Dusk | Night |
+|---|---|---|
+| ![Neon Coast Day](previews/held-day.jpg) | ![Neon Coast Dusk](previews/held-dusk.jpg) | ![Neon Coast Night](previews/held-night.jpg) |
+
+### The live sky through a day
 
 | | |
 |---|---|

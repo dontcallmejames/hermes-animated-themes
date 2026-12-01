@@ -272,10 +272,23 @@ function whereAmI() {
 //
 // live: the sky follows the real sun and moon where you are.
 // sunset: the sun is always going down, slowly, over and over.
+// day, dusk, night: the sky held at one time of day. Everything else in the
+// scene (water, clouds, palms, lights) keeps moving.
 
 const LOOKS = {
   'neon-coast': { sky: 'live', sound: 'coast' },
-  'neon-coast-sunset': { sky: 'sunset', sound: 'sunset' }
+  'neon-coast-sunset': { sky: 'sunset', sound: 'sunset' },
+  'neon-coast-day': { sky: 'day', sound: 'coast' },
+  'neon-coast-dusk': { sky: 'dusk', sound: 'sunset' },
+  'neon-coast-night': { sky: 'night', sound: 'coast' }
+}
+
+// The held skies. The moon drifts a few degrees back and forth over twenty
+// minutes so it's alive without wandering off.
+const HELD = {
+  day: () => ({ uSunAlt: 38, uSunAz: 195, uMoonAlt: -20, uMoonAz: 90, uMoonPhase: 0.5 }),
+  dusk: s => ({ uSunAlt: -6.5, uSunAz: 250, uMoonAlt: 19 + 1.5 * s, uMoonAz: 226 + 3 * s, uMoonPhase: 0.16 }),
+  night: s => ({ uSunAlt: -32, uSunAz: 330, uMoonAlt: 26 + 2 * s, uMoonAz: 205 + 5 * s, uMoonPhase: 0.6 })
 }
 
 /** The sky's uniforms for a look at a moment. */
@@ -284,6 +297,10 @@ function skyFor(look, date, place) {
 
   if (look.sky === 'live') {
     return real
+  }
+
+  if (HELD[look.sky]) {
+    return HELD[look.sky](Math.sin((date.valueOf() / 1000 / 1200) * Math.PI * 2))
   }
 
   // A held sunset: the sun sinks from 9 degrees to 4 below over twelve
@@ -438,6 +455,12 @@ ${scope('neon-coast-sunset')}[data-hermes-mode="dark"] { --nc-card: #1d1131; --n
 ${messages('neon-coast-sunset')}
 `
 
+// The held looks reuse the live and sunset cards.
+const recolour = (css, from, to) => css.split(`"${from}"`).join(`"${to}"`)
+const DAY_CSS = recolour(COAST_CSS, 'neon-coast', 'neon-coast-day')
+const NIGHT_CSS = recolour(COAST_CSS, 'neon-coast', 'neon-coast-night')
+const DUSK_CSS = recolour(SUNSET_CSS, 'neon-coast-sunset', 'neon-coast-dusk')
+
 const TYPE = { fontUrl: FONT_URL }
 
 const THEMES = [
@@ -458,6 +481,33 @@ const THEMES = [
     darkColors: DUSK,
     typography: TYPE,
     customCSS: SUNSET_CSS
+  },
+  {
+    name: 'neon-coast-day',
+    label: 'Neon Coast Day',
+    description: 'The painted coast held at midday: bright sun, drifting clouds',
+    colors: DAYLIGHT,
+    darkColors: NIGHT,
+    typography: TYPE,
+    customCSS: DAY_CSS
+  },
+  {
+    name: 'neon-coast-dusk',
+    label: 'Neon Coast Dusk',
+    description: 'The painted coast just after sunset, the city lighting up under a crescent moon',
+    colors: GOLDEN,
+    darkColors: DUSK,
+    typography: TYPE,
+    customCSS: DUSK_CSS
+  },
+  {
+    name: 'neon-coast-night',
+    label: 'Neon Coast Night',
+    description: 'The painted coast at night: the city in neon, the moon over the bay',
+    colors: DAYLIGHT,
+    darkColors: NIGHT,
+    typography: TYPE,
+    customCSS: NIGHT_CSS
   }
 ]
 
@@ -1022,7 +1072,10 @@ const PALETTE_LOOKS = [
   ['live-auto', 'Live sky, following the system', 'neon-coast', 'system'],
   ['sunset-light', 'Sunset, golden window', 'neon-coast-sunset', 'light'],
   ['sunset-dark', 'Sunset, dusk window', 'neon-coast-sunset', 'dark'],
-  ['sunset-auto', 'Sunset, following the system', 'neon-coast-sunset', 'system']
+  ['sunset-auto', 'Sunset, following the system', 'neon-coast-sunset', 'system'],
+  ['day', 'Day', 'neon-coast-day', 'system'],
+  ['dusk', 'Dusk', 'neon-coast-dusk', 'system'],
+  ['night', 'Night', 'neon-coast-night', 'dark']
 ]
 
 export default {
