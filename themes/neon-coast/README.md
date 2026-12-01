@@ -40,7 +40,13 @@ With **Reduce Motion** on, the scene holds still but the sky still keeps time, r
 
 ## The heading font
 
-Headings use **Pricedown** if it's installed on your computer. It's the classic chunky retro face, and it's free to download from [Typodermic](https://typodermicfonts.com/pricedown/) for use on your own machine. It isn't bundled here, because its licence doesn't allow redistributing the font file. Without it, headings use **Rammetto One**, an SIL Open Font License face loaded from Google Fonts.
+Headings use **Pricedown** if it's installed on your computer. It's the classic chunky retro face, free to install on your own machine under the Typodermic Desktop License. It isn't bundled here: that licence allows installing it on your own computer but not shipping the font inside a plug-in or sharing the file. Without it, headings use **Rammetto One**, an SIL Open Font License face loaded from Google Fonts.
+
+To get Pricedown:
+
+1. Download it from [Typodermic](https://typodermicfonts.com/pricedown/) or [DaFont](https://www.dafont.com/pricedown.font) (an authorised source).
+2. Unzip it, right-click **Pricedown Bl.otf**, and choose **Install** (Windows) or open it and click **Install Font** (macOS).
+3. Quit and reopen Hermes Desktop. It reads the list of installed fonts when it starts.
 
 ## Install
 
