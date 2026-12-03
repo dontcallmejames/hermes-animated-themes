@@ -280,9 +280,11 @@ ${sel} {
   --portal-surface-canvas: ${f.ground};
   --portal-surface-stage: ${f.ground};
   --portal-sidebar-background: ${f.raised};
-  --portal-page-background: ${veil(f.stage)};
+  --portal-page-background: ${veil(f.stage - 22)};
   --portal-surface-stage-veil: ${veil(f.stage - 8)};
-  --portal-surface-stage-veil-conversation: ${veil(f.stage)};
+  --portal-surface-stage-veil-conversation: ${veil(f.stage - 22)};
+  --theme-frost-fill: ${veil(f.stage + 10)};
+  --theme-frost-edge: color-mix(in srgb, ${f.accent} 14%, transparent);
   --portal-sidebar-panel-background: ${veil(f.panel)};
   --portal-composer-fill: ${f.composer};
   --portal-font-display: ${f.display};
@@ -302,10 +304,26 @@ ${portal(name)} :is([data-contrib-shell], [data-slot='sidebar-wrapper'], [data-o
   background-color: transparent;
 }
 ${portal(name)} [data-slot='composer-dock'][data-redesigned-composer]::before { background: none; }
-/* Frosted panels: the chat zones (one card per pane), side panes and the sidebar blur the scene
-   behind them, so the reading surface stays calm while the scene still glows through. */
-${portal(name)} :is([data-tree-group][data-window-top]:not([data-zone-pane='sessions']), [data-slot='sidebar'],
-  [data-overlay-surface][data-page-surface]) {
+/* Frosted cards: each reply and each prompt sits on its own frosted card, so the scene shows between
+   and around messages but never behind the words. The sidebar and pages are frosted panels. */
+${portal(name)} [data-slot='aui_assistant-message-content'] {
+  margin-inline: -1rem;
+  padding: 0.75rem 1rem;
+  border-radius: 0.875rem;
+  background: var(--theme-frost-fill);
+  box-shadow: inset 0 0 0 1px var(--theme-frost-edge);
+  -webkit-backdrop-filter: blur(16px) saturate(1.2);
+  backdrop-filter: blur(16px) saturate(1.2);
+}
+${portal(name)} [data-slot='aui_user-bubble-actions'] {
+  --portal-conversation-fill: var(--theme-frost-fill);
+}
+${portal(name)} [data-slot='aui_user-bubble-actions'] .composer-human-message {
+  box-shadow: inset 0 0 0 1px var(--theme-frost-edge);
+  -webkit-backdrop-filter: blur(16px) saturate(1.2);
+  backdrop-filter: blur(16px) saturate(1.2);
+}
+${portal(name)} :is([data-slot='sidebar'], [data-overlay-surface][data-page-surface]) {
   -webkit-backdrop-filter: blur(var(--theme-frost, 18px)) saturate(1.2);
   backdrop-filter: blur(var(--theme-frost, 18px)) saturate(1.2);
 }
@@ -733,15 +751,60 @@ function createBackdrops(onError) {
 
     const box = () => (whole ? { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight, bottom: window.innerHeight } : host.getBoundingClientRect())
 
+    // The reading column of a chat: its transcript and composer, padded, inside the chat's own box.
+    const column = chat => {
+      const box = chat.getBoundingClientRect()
+
+      if (!box.width || !box.height) {
+        return null
+      }
+
+      let left = Infinity
+      let right = -Infinity
+
+      for (const el of chat.querySelectorAll('[data-slot="aui_thread-content"], [data-slot="composer-root"]')) {
+        const r = el.getBoundingClientRect()
+
+        if (r.width) {
+          left = Math.min(left, r.left)
+          right = Math.max(right, r.right)
+        }
+      }
+
+      if (!(right > left)) {
+        return null
+      }
+
+      const pad = 28
+      const l = Math.max(box.left + 8, left - pad)
+      const rr = Math.min(box.right - 8, right + pad)
+
+      return { left: l, top: box.top + 8, width: rr - l, height: box.height - 16 }
+    }
+
+    let frostQueued = false
+    const watch = new ResizeObserver(() => {
+      if (!frostQueued) {
+        frostQueued = true
+        requestAnimationFrame(() => {
+          frostQueued = false
+          refocus()
+        })
+      }
+    })
+
     // Where the conversation column is, so the scene calms down behind the text.
     const refocus = () => {
       if (!whole) {
         return
       }
 
-      const chat = document.querySelector('[data-chat-surface][data-composer-target="main"]') || document.querySelector('[data-chat-surface]')
-      const r = chat?.getBoundingClientRect()
-      engine.focus(r && r.width ? r.left + r.width / 2 : null, r && r.width ? r.width : null)
+      const chats = [...document.querySelectorAll('[data-chat-surface]')].filter(c => c.getClientRects().length && !c.closest('[data-route-covered]'))
+      const main = chats.find(c => c.matches('[data-composer-target="main"]')) || chats[0]
+      const cols = new Map(chats.map(c => [c, column(c)]))
+      const r = main && cols.get(main)
+      engine.focus(r ? r.left + r.width / 2 : null, r ? r.width : null)
+      chats.forEach(c => watch.observe(c))
     }
 
     const fit = () => {
@@ -773,7 +836,7 @@ function createBackdrops(onError) {
     }
 
     const onDown = ev => {
-      if (whole && !ev.target?.closest?.('[data-chat-surface]')) {
+      if (whole && ev.target?.closest?.("[data-slot='sidebar'], [data-overlay-surface][data-page-surface], [data-glass-raised]")) {
         return
       }
 
@@ -803,6 +866,7 @@ function createBackdrops(onError) {
 
     entry.dispose = () => {
       ro.disconnect()
+      watch.disconnect()
       target.removeEventListener('pointermove', onMove)
       leaveTarget.removeEventListener('pointerleave', onLeave)
       target.removeEventListener('pointerdown', onDown)
