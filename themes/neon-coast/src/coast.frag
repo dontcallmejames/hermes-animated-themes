@@ -2,6 +2,8 @@
 precision highp float;
 precision highp int;
 uniform vec2 uSize;
+// The reading column, in CSS px of this canvas: centre x and width.
+uniform vec2 uFocus;
 uniform float uDpr;
 uniform float uTime;
 uniform vec3 uHover;
@@ -264,7 +266,7 @@ void main() {
   }
 
   // Calmer behind the reading column, darker toward the corners.
-  float middle = sst(0.32, 0.08, abs(uv.x - 0.5));
+  float middle = sst(0.32, 0.08, abs(point.x - uFocus.x) / max(uFocus.y, 1.0));
   float edge = sst(1.3, 0.3, length((uv - 0.5) * vec2(1.0, 1.3)));
   float bright = sst(-6.0, 6.0, sunH);
   c = mix(c, vec3(1.0, 0.97, 0.94), middle * 0.12 * bright);

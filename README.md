@@ -12,6 +12,15 @@ Pick the ones you like. Every theme is a single self-contained file, and a theme
 | [![Maia Sky](docs/maia-sky.jpg)](themes/maia-sky) | **[Maia Sky](themes/maia-sky)**<br>A slow starfield with the Pleiades and constellation lines that draw themselves, plus an engraved astrolabe that turns. Hover shows the star chart, and a click sends a shooting star. | Celestial, observatory, brass astrolabe, parchment astrolabe (4 looks) | [how](themes/maia-sky#install) |
 | [![Neon Coast](docs/neon-coast.jpg)](themes/neon-coast) | **[Neon Coast](themes/neon-coast)**<br>A painted Florida coast under the real sky: the sun and moon where they really are for you, the moon in tonight's phase, city lights coming on at dusk. A click washes the window in patrol lights from behind you. | Live sky, endless sunset, day, dusk, night (5 themes, light or dark window) | [how](themes/neon-coast#install) |
 
+## Classic and the redesigned interface
+
+The themes work in both of Hermes Desktop's interfaces, and look native in each:
+
+- **Redesigned interface** (the default since December 2026): the animated scene becomes the window's artwork, behind the rails, sidebar and chat, seen through the redesign's own veils. The theme recolours the redesign's tint, accent and ink and gives it one display face, and messages keep the redesign's own flat style.
+- **Classic**: the scene plays behind the chat, and replies sit on the theme's own cards.
+
+Switch between them in **Settings → Appearance**. The theme follows within half a second.
+
 ## How it works
 
 Each theme is a [Hermes Desktop plugin](https://hermes-agent.nousresearch.com/docs) (one plain JavaScript file) that:
@@ -29,7 +38,7 @@ Delete its folder from `desktop-plugins`, or switch it off in **Settings → Plu
 
 ## Good to know
 
-Hermes Desktop has no official plugin slot behind the chat yet. These themes insert their canvas into the chat area themselves and make one layer above it transparent. If a Desktop update changes that layout, the animation can disappear. The colours and message styles keep working, and a fix here is usually one line. Each theme also hides Hermes's faint built-in statue backdrop, only while that theme is active.
+Hermes Desktop has no official plugin slot for a backdrop yet. In the redesign these themes place one canvas behind the whole window and clear the layers that paint the built-in artwork; in classic they insert a canvas into each chat area. If a Desktop update changes that layout, the animation can disappear. The colours and message styles keep working, and a fix here is usually small. While a theme is active it replaces the redesign's rotating artwork (and classic's faint statue backdrop); switch themes and they come back.
 
 ## Making a theme
 
@@ -42,7 +51,7 @@ Every theme folder has the same shape:
 | `src/*.frag` | the GLSL ES 3.0 shader |
 | `src/harness.html` | a standalone page for rendering the shader in a browser |
 | `build.py` | inlines the shader into `plugin.js` and writes `dev/harness.html` |
-| `previews/` | a render of each look |
+| `previews/` | a render of each look, and `redesign-*.jpg` screenshots of the real app |
 
 Edit `src/`, run `python build.py` and copy `plugin.js` into your `desktop-plugins/<theme>/` folder. To test the shader without the app, open `dev/harness.html?day=0&t=40&hx=300&hy=300&px=600&py=200`. `day` picks the light or dark face, `t` the time, `hx`/`hy` a hover point and `px`/`py` a click.
 

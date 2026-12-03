@@ -13,6 +13,14 @@ Two themes, each with a light face and a dark face. Pick the theme in **Settings
 | ![Observatory](previews/observatory.jpg)<br>**Maia**: the observatory, a vellum star chart | ![Celestial](previews/celestial.jpg)<br>**Maia**: celestial |
 | ![Parchment astrolabe](previews/astrolabe-parchment.jpg)<br>**Maia Astrolabe**: sepia engraving on parchment | ![Brass astrolabe](previews/astrolabe-brass.jpg)<br>**Maia Astrolabe**: brass at night |
 
+## In the redesigned interface
+
+In Hermes Desktop's redesigned interface the scene is the window's artwork, behind the rails, sidebar and chat, under the redesign's own veils. The theme recolours the redesign's tint and accent and sets its display face; messages keep the redesign's flat style. In classic, the scene plays behind the chat and replies get the cards shown above.
+
+| | |
+|---|---|
+| ![Maia, dark](previews/redesign-maia.jpg)<br>Maia, dark | ![Maia Astrolabe, light](previews/redesign-maia-astrolabe.jpg)<br>Maia Astrolabe, light |
+
 ## Playing with it
 
 - **Hover** over the background: the hidden star chart, its fainter stars and every constellation line come up around your pointer. On the astrolabe, the fine engraving sharpens.
@@ -42,4 +50,4 @@ curl -fsSL https://raw.githubusercontent.com/dontcallmejames/hermes-animated-the
 
 Hermes Desktop picks the plugin up within a few seconds; no restart needed. If your Hermes home is somewhere else (a named profile, or `HERMES_HOME`), use **Settings → Plugins → reveal folder** to find the right `desktop-plugins` directory.
 
-_The pictures are renders of the theme's own shader, not screenshots of the app._
+_The pictures in **The looks** are renders of the theme's own shader; the redesign pictures are screenshots of the real app._

@@ -21,7 +21,7 @@ import { useEffect } from 'react'
 import { jsx } from 'react/jsx-runtime'
 
 const ID = 'maia-sky'
-const VERSION = '0.1.0'
+const VERSION = '0.2.0'
 
 // ENGINE-BEGIN
 const FRAG = `__FRAG__`
@@ -83,7 +83,7 @@ function makeEngine(canvas, frag) {
     return locs.get(name)
   }
 
-  const st = { w: 1, h: 1, dpr: 1, hx: -1e5, hy: -1e5, presence: 0, target: 0, over: 0, presses: [] }
+  const st = { w: 1, h: 1, dpr: 1, hx: -1e5, hy: -1e5, presence: 0, target: 0, over: 0, presses: [], fx: null, fw: null }
   const pressBuf = new Float32Array(16)
 
   return {
@@ -94,6 +94,11 @@ function makeEngine(canvas, frag) {
       canvas.width = Math.max(1, Math.round(st.w * dpr))
       canvas.height = Math.max(1, Math.round(st.h * dpr))
       gl.viewport(0, 0, canvas.width, canvas.height)
+    },
+    /** The reading column (CSS px from the left, and its width); null for the whole canvas. */
+    focus(cx, width) {
+      st.fx = cx
+      st.fw = width
     },
     /** Pointer position in CSS px, y measured UP from the bottom edge. */
     hover(x, y, over) {
@@ -123,6 +128,7 @@ function makeEngine(canvas, frag) {
       gl.uniform1f(u('uTime'), time)
       gl.uniform3f(u('uHover'), st.hx, st.hy, st.presence)
       gl.uniform1f(u('uOver'), st.over)
+      gl.uniform2f(u('uFocus'), st.fx ?? st.w / 2, st.fw ?? st.w)
 
       for (let i = 0; i < 4; i++) {
         const p = st.presses[i]
@@ -213,6 +219,60 @@ const BRASS = palette({
 })
 
 const scope = name => `:root[data-hermes-theme="${name}"]`
+const classic = name => `:root:not([data-shell='portal'])[data-hermes-theme="${name}"]`
+
+// ── The redesigned shell ("portal") ─────────────────────────────────────────
+//
+// The redesign builds every surface from a few primitives: one tint mixed into each veil and panel
+// (--portal-raw-blue), the accent its buttons and selections wear, and the ink. A native theme
+// re-points those and swaps the window artwork for this plugin's scene: the canvas sits behind the
+// whole window and the redesign's own veils lie over it. Messages, cards and controls stay the
+// redesign's own; the card styling above is classic's. `:root:root` outranks the artwork and
+// accent rules (data-artwork-*, data-portal-accent), so the theme owns the look while it is on.
+const portal = name => `:root:root[data-shell='portal'][data-hermes-theme="${name}"]`
+
+/** One face of a theme in the redesign. Veil strengths are percentages of the ground. */
+const portalFace = (name, mode, f) => {
+  const sel = `${portal(name)}[data-hermes-mode="${mode}"]`
+  const veil = a => `color-mix(in srgb, ${f.ground} ${a}%, transparent)`
+
+  return `
+${sel} {
+  --portal-raw-blue: ${f.tint};
+  --portal-raw-blue-ink-dark: ${f.inkDark};
+  --portal-raw-accent: ${f.accent};
+  --portal-raw-accent-on: ${f.on};
+  --portal-raw-accent-ink-light: ${f.inkLight};
+  --portal-raw-accent-ink-dark: ${f.inkDark};
+  --portal-raw-elevated-dark: ${f.raised};
+  --portal-raw-elevated-light: ${f.raised};
+  --portal-skin-window: ${f.ground};
+  --portal-surface-canvas: ${f.ground};
+  --portal-surface-stage: ${f.ground};
+  --portal-sidebar-background: ${f.raised};
+  --portal-page-background: ${veil(f.stage)};
+  --portal-surface-stage-veil: ${veil(f.stage - 8)};
+  --portal-surface-stage-veil-conversation: ${veil(f.stage)};
+  --portal-sidebar-panel-background: ${veil(f.panel)};
+  --portal-composer-fill: ${f.composer};
+  --portal-font-display: ${f.display};
+  --artwork-paint: linear-gradient(transparent);
+  --artwork-panel-noise: linear-gradient(transparent);
+  --artwork-stage-noise: linear-gradient(transparent);
+  background-color: ${f.ground};
+}`
+}
+
+/** Both faces, plus the painters made clear so the scene behind the window shows through. */
+const portalLayer = (name, faces) => `
+${portalFace(name, 'dark', faces.dark)}
+${portalFace(name, 'light', faces.light)}
+${portal(name)} :is([data-contrib-shell], [data-overlay-surface][data-page-surface], [data-slot='page-toolbar'],
+  [data-overlay-surface][data-page-surface] [data-glass-raised], [data-slot='aui_sticky-prompt-edge']) {
+  background-color: transparent;
+}
+${portal(name)} [data-slot='composer-dock'][data-redesigned-composer]::before { background: none; }
+`
 
 /** The chat floor goes clear so the backdrop shows; raised cards keep a fill. */
 const clearFloor = name => `
@@ -233,7 +293,7 @@ const corners = (len, weight) => `
     linear-gradient(var(--maia-gold), var(--maia-gold)) bottom right / ${weight}px ${len}px no-repeat`
 
 const messages = (name, { body, size, lineHeight, blur }) => `
-${scope(name)} [data-slot="aui_assistant-message-content"] {
+${classic(name)} [data-slot="aui_assistant-message-content"] {
   position: relative;
   padding: 16px 22px 16px 20px;
   font-family: ${body};
@@ -245,7 +305,7 @@ ${scope(name)} [data-slot="aui_assistant-message-content"] {
   background: ${corners(14, 1.25)}, var(--maia-panel);
   ${blur ? '-webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);' : ''}
 }
-${scope(name)} [data-slot="aui_assistant-message-content"]::before {
+${classic(name)} [data-slot="aui_assistant-message-content"]::before {
   content: '\\2726';
   position: absolute;
   top: 5px;
@@ -256,13 +316,13 @@ ${scope(name)} [data-slot="aui_assistant-message-content"]::before {
   opacity: 0.85;
   pointer-events: none;
 }
-${scope(name)} [data-slot="aui_assistant-message-content"] :is(h1, h2, h3, h4) {
+${classic(name)} [data-slot="aui_assistant-message-content"] :is(h1, h2, h3, h4) {
   font-family: ${SERIF};
   font-variant: small-caps;
   letter-spacing: 0.05em;
   color: var(--maia-gold);
 }
-${scope(name)} [data-slot="aui_user-message-text"]::before {
+${classic(name)} [data-slot="aui_user-message-text"]::before {
   content: '\\2726';
   color: var(--maia-gold);
   font-size: 0.8em;
@@ -302,6 +362,22 @@ const THEMES = [
     customCSS: ASTROLABE_CSS
   }
 ]
+
+const SERIF_FACE = { display: SERIF }
+const FACES = {
+  maia: {
+    dark: { ...SERIF_FACE, ground: '#070b1a', tint: '#2b3f9c', accent: '#d4af5f', on: '#070b1a', inkLight: '#8a6a24', inkDark: '#e3c47e', raised: '#101833', composer: '#0d1430', stage: 38, panel: 84 },
+    light: { ...SERIF_FACE, ground: '#f3efe4', tint: '#8a6a24', accent: '#8a6a24', on: '#faf7ef', inkLight: '#8a6a24', inkDark: '#e3c47e', raised: '#faf7ef', composer: '#fbf9f3', stage: 40, panel: 84 }
+  },
+  'maia-astrolabe': {
+    dark: { ...SERIF_FACE, ground: '#0f1219', tint: '#6b5426', accent: '#c9a35a', on: '#0f1219', inkLight: '#7a5a1e', inkDark: '#dcbc7c', raised: '#1a202c', composer: '#171c27', stage: 38, panel: 86 },
+    light: { ...SERIF_FACE, ground: '#efe6d2', tint: '#7a5a1e', accent: '#7a5a1e', on: '#f6efdf', inkLight: '#7a5a1e', inkDark: '#dcbc7c', raised: '#f6efdf', composer: '#f8f2e5', stage: 40, panel: 86 }
+  }
+}
+
+for (const theme of THEMES) {
+  theme.customCSS += portalLayer(theme.name, FACES[theme.name])
+}
 
 // ── Sound: off until switched on from the titlebar ─────────────────────────
 
@@ -467,6 +543,8 @@ function makeSound(kind) {
 const MESSAGE = '[data-slot="aui_assistant-message-content"], [data-slot="aui_user-bubble-actions"], [data-slot="aui_user-message-text"], [data-slot="aui_error-card"], [data-slot="aui_artifact-card"], [data-slot="aui_edit-composer-root"]'
 const INTERACTIVE = `button, a, input, textarea, select, label, summary, [contenteditable], [role="button"], [role="menu"], [role="dialog"], ${MESSAGE}, [data-slot="composer-root"], [data-slot="composer-dock"], [data-slot="composer-surface"], [data-slot="composer-status-stack"], [data-slot="composer-completion-drawer"], [data-slot="composer-attachments"], [data-slot="composer-rich-input"]`
 const MAX_SURFACES = 4
+// The redesign's single, whole-window host.
+const WINDOW = 'window'
 
 function createBackdrops(onError) {
   const entries = new Map() // surface -> entry
@@ -524,12 +602,15 @@ function createBackdrops(onError) {
     }
   }
 
-  const attach = surface => {
+  // The redesign paints its artwork behind the whole window and lays its panels over it as
+  // veils, so there the scene is ONE canvas behind everything. Classic gets one per chat surface.
+  const attach = host => {
+    const whole = host === WINDOW
     const canvas = document.createElement('canvas')
     canvas.dataset.maiaSky = VERSION
     canvas.setAttribute('aria-hidden', 'true')
     Object.assign(canvas.style, {
-      position: 'absolute',
+      position: whole ? 'fixed' : 'absolute',
       inset: '0',
       width: '100%',
       height: '100%',
@@ -556,12 +637,26 @@ function createBackdrops(onError) {
       return null
     }
 
-    surface.prepend(canvas)
+    ;(whole ? document.body : host).prepend(canvas)
 
     const entry = { canvas, engine, dirty: true }
 
+    const box = () => (whole ? { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight, bottom: window.innerHeight } : host.getBoundingClientRect())
+
+    // Where the conversation column is, so the scene calms down behind the text.
+    const refocus = () => {
+      if (!whole) {
+        return
+      }
+
+      const chat = document.querySelector('[data-chat-surface][data-composer-target="main"]') || document.querySelector('[data-chat-surface]')
+      const r = chat?.getBoundingClientRect()
+      engine.focus(r && r.width ? r.left + r.width / 2 : null, r && r.width ? r.width : null)
+    }
+
     const fit = () => {
-      const r = surface.getBoundingClientRect()
+      const r = box()
+      refocus()
       engine.resize(r.width, r.height, Math.min(window.devicePixelRatio || 1, 1.5))
       entry.dirty = true
       kick()
@@ -571,7 +666,7 @@ function createBackdrops(onError) {
     }
 
     const local = ev => {
-      const r = surface.getBoundingClientRect()
+      const r = box()
 
       return [ev.clientX - r.left, r.bottom - ev.clientY]
     }
@@ -588,6 +683,10 @@ function createBackdrops(onError) {
     }
 
     const onDown = ev => {
+      if (whole && !ev.target?.closest?.('[data-chat-surface]')) {
+        return
+      }
+
       if (ev.button !== 0 || ev.target?.closest?.(INTERACTIVE)) {
         return
       }
@@ -599,18 +698,21 @@ function createBackdrops(onError) {
       kick()
     }
 
+    const target = whole ? window : host
+    const leaveTarget = whole ? document.documentElement : host
     const ro = new ResizeObserver(fit)
-    ro.observe(surface)
-    surface.addEventListener('pointermove', onMove, { passive: true })
-    surface.addEventListener('pointerleave', onLeave, { passive: true })
-    surface.addEventListener('pointerdown', onDown, { passive: true })
+    ro.observe(whole ? document.documentElement : host)
+    target.addEventListener('pointermove', onMove, { passive: true })
+    leaveTarget.addEventListener('pointerleave', onLeave, { passive: true })
+    target.addEventListener('pointerdown', onDown, { passive: true })
     fit()
+    entry.refocus = refocus
 
     entry.dispose = () => {
       ro.disconnect()
-      surface.removeEventListener('pointermove', onMove)
-      surface.removeEventListener('pointerleave', onLeave)
-      surface.removeEventListener('pointerdown', onDown)
+      target.removeEventListener('pointermove', onMove)
+      leaveTarget.removeEventListener('pointerleave', onLeave)
+      target.removeEventListener('pointerdown', onDown)
       engine.destroy()
       canvas.remove()
     }
@@ -656,7 +758,7 @@ function createBackdrops(onError) {
       return
     }
 
-    const changed = next !== look || nextDay !== day
+    let changed = next !== look || nextDay !== day
     look = next
     day = nextDay
 
@@ -664,23 +766,32 @@ function createBackdrops(onError) {
       return
     }
 
-    for (const [surface, e] of entries) {
-      if (!surface.isConnected || !e.canvas.isConnected) {
+    const portal = root.dataset.shell === 'portal'
+
+    for (const [host, e] of entries) {
+      const stale = host === WINDOW ? !portal : portal || !host.isConnected
+
+      if (stale || !e.canvas.isConnected) {
         e.dispose()
-        entries.delete(surface)
+        entries.delete(host)
+        changed = true
       }
     }
 
-    const surfaces = [...document.querySelectorAll('[data-chat-surface]')].slice(0, MAX_SURFACES)
+    const hosts = portal ? [WINDOW] : [...document.querySelectorAll('[data-chat-surface]')].slice(0, MAX_SURFACES)
 
-    for (const surface of surfaces) {
-      if (!entries.has(surface)) {
-        const entry = attach(surface)
+    for (const host of hosts) {
+      if (!entries.has(host)) {
+        const entry = attach(host)
 
         if (entry) {
-          entries.set(surface, entry)
+          entries.set(host, entry)
         }
       }
+    }
+
+    for (const e of entries.values()) {
+      e.refocus?.()
     }
 
     if (changed) {

@@ -28,13 +28,15 @@ import { useEffect } from 'react'
 import { jsx } from 'react/jsx-runtime'
 
 const ID = 'neon-coast'
-const VERSION = '0.2.0'
+const VERSION = '0.3.0'
 
 // ENGINE-BEGIN
 const FRAG = `#version 300 es
 precision highp float;
 precision highp int;
 uniform vec2 uSize;
+// The reading column, in CSS px of this canvas: centre x and width.
+uniform vec2 uFocus;
 uniform float uDpr;
 uniform float uTime;
 uniform vec3 uHover;
@@ -297,7 +299,7 @@ void main() {
   }
 
   // Calmer behind the reading column, darker toward the corners.
-  float middle = sst(0.32, 0.08, abs(uv.x - 0.5));
+  float middle = sst(0.32, 0.08, abs(point.x - uFocus.x) / max(uFocus.y, 1.0));
   float edge = sst(1.3, 0.3, length((uv - 0.5) * vec2(1.0, 1.3)));
   float bright = sst(-6.0, 6.0, sunH);
   c = mix(c, vec3(1.0, 0.97, 0.94), middle * 0.12 * bright);
@@ -380,7 +382,7 @@ function makeEngine(canvas, frag) {
     units[name] = { tex, unit }
   }
 
-  const st = { w: 1, h: 1, dpr: 1, hx: -1e5, hy: -1e5, presence: 0, target: 0, over: 0, presses: [] }
+  const st = { w: 1, h: 1, dpr: 1, hx: -1e5, hy: -1e5, presence: 0, target: 0, over: 0, presses: [], fx: null, fw: null }
   const pressBuf = new Float32Array(16)
 
   return {
@@ -403,6 +405,11 @@ function makeEngine(canvas, frag) {
       canvas.width = Math.max(1, Math.round(st.w * dpr))
       canvas.height = Math.max(1, Math.round(st.h * dpr))
       gl.viewport(0, 0, canvas.width, canvas.height)
+    },
+    /** The reading column (CSS px from the left, and its width); null for the whole canvas. */
+    focus(cx, width) {
+      st.fx = cx
+      st.fw = width
     },
     /** Pointer position in CSS px, y measured UP from the bottom edge. */
     hover(x, y, over) {
@@ -432,6 +439,7 @@ function makeEngine(canvas, frag) {
       gl.uniform1f(u('uTime'), time)
       gl.uniform3f(u('uHover'), st.hx, st.hy, st.presence)
       gl.uniform1f(u('uOver'), st.over)
+      gl.uniform2f(u('uFocus'), st.fx ?? st.w / 2, st.fw ?? st.w)
 
       for (let i = 0; i < 4; i++) {
         const p = st.presses[i]
@@ -649,6 +657,60 @@ const DUSK = palette({
 })
 
 const scope = name => `:root[data-hermes-theme="${name}"]`
+const classic = name => `:root:not([data-shell='portal'])[data-hermes-theme="${name}"]`
+
+// ── The redesigned shell ("portal") ─────────────────────────────────────────
+//
+// The redesign builds every surface from a few primitives: one tint mixed into each veil and panel
+// (--portal-raw-blue), the accent its buttons and selections wear, and the ink. A native theme
+// re-points those and swaps the window artwork for this plugin's scene: the canvas sits behind the
+// whole window and the redesign's own veils lie over it. Messages, cards and controls stay the
+// redesign's own; the card styling above is classic's. `:root:root` outranks the artwork and
+// accent rules (data-artwork-*, data-portal-accent), so the theme owns the look while it is on.
+const portal = name => `:root:root[data-shell='portal'][data-hermes-theme="${name}"]`
+
+/** One face of a theme in the redesign. Veil strengths are percentages of the ground. */
+const portalFace = (name, mode, f) => {
+  const sel = `${portal(name)}[data-hermes-mode="${mode}"]`
+  const veil = a => `color-mix(in srgb, ${f.ground} ${a}%, transparent)`
+
+  return `
+${sel} {
+  --portal-raw-blue: ${f.tint};
+  --portal-raw-blue-ink-dark: ${f.inkDark};
+  --portal-raw-accent: ${f.accent};
+  --portal-raw-accent-on: ${f.on};
+  --portal-raw-accent-ink-light: ${f.inkLight};
+  --portal-raw-accent-ink-dark: ${f.inkDark};
+  --portal-raw-elevated-dark: ${f.raised};
+  --portal-raw-elevated-light: ${f.raised};
+  --portal-skin-window: ${f.ground};
+  --portal-surface-canvas: ${f.ground};
+  --portal-surface-stage: ${f.ground};
+  --portal-sidebar-background: ${f.raised};
+  --portal-page-background: ${veil(f.stage)};
+  --portal-surface-stage-veil: ${veil(f.stage - 8)};
+  --portal-surface-stage-veil-conversation: ${veil(f.stage)};
+  --portal-sidebar-panel-background: ${veil(f.panel)};
+  --portal-composer-fill: ${f.composer};
+  --portal-font-display: ${f.display};
+  --artwork-paint: linear-gradient(transparent);
+  --artwork-panel-noise: linear-gradient(transparent);
+  --artwork-stage-noise: linear-gradient(transparent);
+  background-color: ${f.ground};
+}`
+}
+
+/** Both faces, plus the painters made clear so the scene behind the window shows through. */
+const portalLayer = (name, faces) => `
+${portalFace(name, 'dark', faces.dark)}
+${portalFace(name, 'light', faces.light)}
+${portal(name)} :is([data-contrib-shell], [data-overlay-surface][data-page-surface], [data-slot='page-toolbar'],
+  [data-overlay-surface][data-page-surface] [data-glass-raised], [data-slot='aui_sticky-prompt-edge']) {
+  background-color: transparent;
+}
+${portal(name)} [data-slot='composer-dock'][data-redesigned-composer]::before { background: none; }
+`
 
 // How much of the coast shows through a reply card: the same 90% fill and
 // light frost as Digital Rain, so the scene stays alive behind the words.
@@ -672,7 +734,7 @@ ${scope(name)} [data-chat-surface] img[src*="filler-bg"] { display: none !import
 // reads as a painted sign by day. Headings are set big and chunky; your own
 // lines get a small arrow.
 const messages = name => `
-${scope(name)} [data-slot="aui_assistant-message-content"] {
+${classic(name)} [data-slot="aui_assistant-message-content"] {
   padding: 16px 20px;
   border: 1.5px solid var(--nc-edge);
   border-radius: 10px;
@@ -680,14 +742,14 @@ ${scope(name)} [data-slot="aui_assistant-message-content"] {
   background: ${cardFill('var(--nc-card)')};
   ${frost}
 }
-${scope(name)} [data-slot="aui_assistant-message-content"] :is(h1, h2, h3) {
+${classic(name)} [data-slot="aui_assistant-message-content"] :is(h1, h2, h3) {
   font-family: ${DISPLAY};
   font-weight: 400;
   letter-spacing: 0.02em;
   color: var(--nc-head);
   text-shadow: 2px 2px 0 var(--nc-shadow), 0 0 12px var(--nc-glow);
 }
-${scope(name)} [data-slot="aui_assistant-message-content"] h4 {
+${classic(name)} [data-slot="aui_assistant-message-content"] h4 {
   font-family: ${SCRIPT};
   font-size: 1.5em;
   font-weight: 400;
@@ -695,7 +757,7 @@ ${scope(name)} [data-slot="aui_assistant-message-content"] h4 {
 }
 /* The display face where it is always seen: the big lettering across an
    empty chat, and dialog titles. */
-${scope(name)} .wordmark {
+${classic(name)} .wordmark {
   font-family: ${DISPLAY};
   font-weight: 400;
   letter-spacing: 0.03em;
@@ -703,13 +765,13 @@ ${scope(name)} .wordmark {
   mix-blend-mode: normal;
   text-shadow: 3px 3px 0 var(--nc-shadow), 0 0 22px var(--nc-glow);
 }
-${scope(name)} [data-slot="dialog-title"] {
+${classic(name)} [data-slot="dialog-title"] {
   font-family: ${DISPLAY};
   font-weight: 400;
   letter-spacing: 0.02em;
   color: var(--nc-head);
 }
-${scope(name)} [data-slot="aui_user-message-text"]::before {
+${classic(name)} [data-slot="aui_user-message-text"]::before {
   content: '\\25B8';
   color: var(--nc-edge);
   margin-right: 0.5em;
@@ -785,6 +847,26 @@ const THEMES = [
     customCSS: NIGHT_CSS
   }
 ]
+
+const COAST_FACES = {
+  dark: { display: DISPLAY, ground: '#0d0820', tint: '#7b2cff', accent: '#ff3ea5', on: '#0d0820', inkLight: '#d12a73', inkDark: '#ff7cc4', raised: '#1a1036', composer: '#170d30', stage: 38, panel: 82 },
+  light: { display: DISPLAY, ground: '#fff4ea', tint: '#19a9b8', accent: '#d12a73', on: '#ffffff', inkLight: '#d12a73', inkDark: '#ff7cc4', raised: '#ffffff', composer: '#ffffff', stage: 40, panel: 80 }
+}
+const SUNSET_FACES = {
+  dark: { display: DISPLAY, ground: '#1a0f2e', tint: '#a03a8a', accent: '#ff9e5e', on: '#1a0f2e', inkLight: '#c2410c', inkDark: '#ffb27f', raised: '#2a1843', composer: '#24153c', stage: 38, panel: 84 },
+  light: { display: DISPLAY, ground: '#fff0d9', tint: '#f0703a', accent: '#c2410c', on: '#fffaf1', inkLight: '#c2410c', inkDark: '#ffb27f', raised: '#fffaf1', composer: '#fffaf1', stage: 40, panel: 80 }
+}
+const FACES = {
+  'neon-coast': COAST_FACES,
+  'neon-coast-day': COAST_FACES,
+  'neon-coast-night': COAST_FACES,
+  'neon-coast-sunset': SUNSET_FACES,
+  'neon-coast-dusk': SUNSET_FACES
+}
+
+for (const theme of THEMES) {
+  theme.customCSS += portalLayer(theme.name, FACES[theme.name])
+}
 
 // ── Sound: off until switched on from the titlebar ─────────────────────────
 
@@ -941,6 +1023,8 @@ function makeSound(kind) {
 const MESSAGE = '[data-slot="aui_assistant-message-content"], [data-slot="aui_user-bubble-actions"], [data-slot="aui_user-message-text"], [data-slot="aui_error-card"], [data-slot="aui_artifact-card"], [data-slot="aui_edit-composer-root"]'
 const INTERACTIVE = `button, a, input, textarea, select, label, summary, [contenteditable], [role="button"], [role="menu"], [role="dialog"], ${MESSAGE}, [data-slot="composer-root"], [data-slot="composer-dock"], [data-slot="composer-surface"], [data-slot="composer-status-stack"], [data-slot="composer-completion-drawer"], [data-slot="composer-attachments"], [data-slot="composer-rich-input"]`
 const MAX_SURFACES = 4
+// The redesign's single, whole-window host.
+const WINDOW = 'window'
 
 function createBackdrops(onError, onPress) {
   const entries = new Map() // surface -> entry
@@ -1024,12 +1108,15 @@ function createBackdrops(onError, onPress) {
     }
   }
 
-  const attach = surface => {
+  // The redesign paints its artwork behind the whole window and lays its panels over it as
+  // veils, so there the scene is ONE canvas behind everything. Classic gets one per chat surface.
+  const attach = host => {
+    const whole = host === WINDOW
     const canvas = document.createElement('canvas')
     canvas.dataset.neonCoast = VERSION
     canvas.setAttribute('aria-hidden', 'true')
     Object.assign(canvas.style, {
-      position: 'absolute',
+      position: whole ? 'fixed' : 'absolute',
       inset: '0',
       width: '100%',
       height: '100%',
@@ -1056,7 +1143,7 @@ function createBackdrops(onError, onPress) {
       return null
     }
 
-    surface.prepend(canvas)
+    ;(whole ? document.body : host).prepend(canvas)
 
     for (const a of art) {
       engine.texture(a.name, Object.keys(ART).indexOf(a.name))
@@ -1067,8 +1154,22 @@ function createBackdrops(onError, onPress) {
 
     const entry = { canvas, engine, dirty: true }
 
+    const box = () => (whole ? { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight, bottom: window.innerHeight } : host.getBoundingClientRect())
+
+    // Where the conversation column is, so the scene calms down behind the text.
+    const refocus = () => {
+      if (!whole) {
+        return
+      }
+
+      const chat = document.querySelector('[data-chat-surface][data-composer-target="main"]') || document.querySelector('[data-chat-surface]')
+      const r = chat?.getBoundingClientRect()
+      engine.focus(r && r.width ? r.left + r.width / 2 : null, r && r.width ? r.width : null)
+    }
+
     const fit = () => {
-      const r = surface.getBoundingClientRect()
+      const r = box()
+      refocus()
       engine.resize(r.width, r.height, Math.min(window.devicePixelRatio || 1, 1.5))
       entry.dirty = true
       kick()
@@ -1078,7 +1179,7 @@ function createBackdrops(onError, onPress) {
     }
 
     const local = ev => {
-      const r = surface.getBoundingClientRect()
+      const r = box()
 
       return [ev.clientX - r.left, r.bottom - ev.clientY]
     }
@@ -1095,6 +1196,10 @@ function createBackdrops(onError, onPress) {
     }
 
     const onDown = ev => {
+      if (whole && !ev.target?.closest?.('[data-chat-surface]')) {
+        return
+      }
+
       if (ev.button !== 0 || ev.target?.closest?.(INTERACTIVE)) {
         return
       }
@@ -1107,18 +1212,21 @@ function createBackdrops(onError, onPress) {
       kick()
     }
 
+    const target = whole ? window : host
+    const leaveTarget = whole ? document.documentElement : host
     const ro = new ResizeObserver(fit)
-    ro.observe(surface)
-    surface.addEventListener('pointermove', onMove, { passive: true })
-    surface.addEventListener('pointerleave', onLeave, { passive: true })
-    surface.addEventListener('pointerdown', onDown, { passive: true })
+    ro.observe(whole ? document.documentElement : host)
+    target.addEventListener('pointermove', onMove, { passive: true })
+    leaveTarget.addEventListener('pointerleave', onLeave, { passive: true })
+    target.addEventListener('pointerdown', onDown, { passive: true })
     fit()
+    entry.refocus = refocus
 
     entry.dispose = () => {
       ro.disconnect()
-      surface.removeEventListener('pointermove', onMove)
-      surface.removeEventListener('pointerleave', onLeave)
-      surface.removeEventListener('pointerdown', onDown)
+      target.removeEventListener('pointermove', onMove)
+      leaveTarget.removeEventListener('pointerleave', onLeave)
+      target.removeEventListener('pointerdown', onDown)
       engine.destroy()
       canvas.remove()
     }
@@ -1164,7 +1272,7 @@ function createBackdrops(onError, onPress) {
       return
     }
 
-    const changed = next !== look || nextDay !== day
+    let changed = next !== look || nextDay !== day
     look = next
     day = nextDay
 
@@ -1172,23 +1280,32 @@ function createBackdrops(onError, onPress) {
       return
     }
 
-    for (const [surface, e] of entries) {
-      if (!surface.isConnected || !e.canvas.isConnected) {
+    const portal = root.dataset.shell === 'portal'
+
+    for (const [host, e] of entries) {
+      const stale = host === WINDOW ? !portal : portal || !host.isConnected
+
+      if (stale || !e.canvas.isConnected) {
         e.dispose()
-        entries.delete(surface)
+        entries.delete(host)
+        changed = true
       }
     }
 
-    const surfaces = [...document.querySelectorAll('[data-chat-surface]')].slice(0, MAX_SURFACES)
+    const hosts = portal ? [WINDOW] : [...document.querySelectorAll('[data-chat-surface]')].slice(0, MAX_SURFACES)
 
-    for (const surface of surfaces) {
-      if (!entries.has(surface)) {
-        const entry = attach(surface)
+    for (const host of hosts) {
+      if (!entries.has(host)) {
+        const entry = attach(host)
 
         if (entry) {
-          entries.set(surface, entry)
+          entries.set(host, entry)
         }
       }
+    }
+
+    for (const e of entries.values()) {
+      e.refocus?.()
     }
 
     if (changed) {
