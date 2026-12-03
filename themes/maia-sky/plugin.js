@@ -693,7 +693,8 @@ ${portal(name)} [data-slot='composer-dock'][data-redesigned-composer]::before { 
    and around messages but never behind the words. The sidebar and pages are frosted panels. */
 ${portal(name)} [data-slot='aui_assistant-message-content'] {
   box-sizing: border-box;
-  margin-inline: 0;
+  /* Inset 2px: the message root clips at exactly this box, and sub-pixel rounding ate the outline. */
+  margin-inline: 2px;
   padding: 0.875rem 1.125rem;
   border-radius: 0.875rem;
   background: var(--theme-frost-fill);
@@ -703,6 +704,7 @@ ${portal(name)} [data-slot='aui_assistant-message-content'] {
 }
 ${portal(name)} [data-slot='aui_user-bubble-actions'] {
   --portal-conversation-fill: var(--theme-frost-fill);
+  margin-inline-end: 2px;
 }
 ${portal(name)} [data-slot='aui_user-bubble-actions'] .composer-human-message {
   box-shadow: inset 0 0 0 1px var(--theme-frost-edge);
