@@ -17,7 +17,7 @@ Four themes, each with a light face and a dark face. Pick the theme in **Setting
 
 ## In the redesigned interface
 
-In Hermes Desktop's redesigned interface the scene is the window's artwork, behind the rails, sidebar and chat, under the redesign's own veils. The theme recolours the redesign's tint and accent and sets its display face; messages keep the redesign's flat style. In classic, the scene plays behind the chat and replies get the cards shown above.
+In Hermes Desktop's redesigned interface the scene is the window's artwork, behind the rails, sidebar and chat, under the redesign's own veils. The theme recolours the redesign's tint and accent and sets its display face, and each message sits on its own frosted card so the scene shows around the text without getting in its way. In classic, the scene plays behind the chat and replies get the cards shown above.
 
 | | |
 |---|---|
