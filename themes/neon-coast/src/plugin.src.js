@@ -428,11 +428,14 @@ ${sel} {
 const portalLayer = (name, faces) => `
 ${portalFace(name, 'dark', faces.dark)}
 ${portalFace(name, 'light', faces.light)}
-${portal(name)} :is([data-contrib-shell], [data-overlay-surface][data-page-surface], [data-slot='page-toolbar'],
+${portal(name)} :is([data-contrib-shell], [data-slot='sidebar-wrapper'], [data-overlay-surface][data-page-surface], [data-slot='page-toolbar'],
   [data-overlay-surface][data-page-surface] [data-glass-raised], [data-slot='aui_sticky-prompt-edge']) {
   background-color: transparent;
 }
 ${portal(name)} [data-slot='composer-dock'][data-redesigned-composer]::before { background: none; }
+/* Window Glass makes <body> the window's one painter, which would cover the scene: the scene is
+   the window here, so body stands down while the theme is on. */
+${portal(name)} body { background: transparent; }
 `
 
 // How much of the coast shows through a reply card: the same 90% fill and
