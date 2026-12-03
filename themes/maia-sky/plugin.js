@@ -687,6 +687,13 @@ ${portal(name)} :is([data-contrib-shell], [data-slot='sidebar-wrapper'], [data-o
   background-color: transparent;
 }
 ${portal(name)} [data-slot='composer-dock'][data-redesigned-composer]::before { background: none; }
+/* Frosted panels: the chat zones (one card per pane), side panes and the sidebar blur the scene
+   behind them, so the reading surface stays calm while the scene still glows through. */
+${portal(name)} :is([data-tree-group][data-window-top]:not([data-zone-pane='sessions']), [data-slot='sidebar'],
+  [data-overlay-surface][data-page-surface]) {
+  -webkit-backdrop-filter: blur(var(--theme-frost, 18px)) saturate(1.2);
+  backdrop-filter: blur(var(--theme-frost, 18px)) saturate(1.2);
+}
 /* Window Glass makes <body> the window's one painter, which would cover the scene: the scene is
    the window here, so body stands down while the theme is on. */
 ${portal(name)} body { background: transparent; }
@@ -784,12 +791,12 @@ const THEMES = [
 const SERIF_FACE = { display: SERIF }
 const FACES = {
   maia: {
-    dark: { ...SERIF_FACE, ground: '#070b1a', tint: '#2b3f9c', accent: '#d4af5f', on: '#070b1a', inkLight: '#8a6a24', inkDark: '#e3c47e', raised: '#101833', composer: '#0d1430', stage: 38, panel: 84 },
-    light: { ...SERIF_FACE, ground: '#f3efe4', tint: '#8a6a24', accent: '#8a6a24', on: '#faf7ef', inkLight: '#8a6a24', inkDark: '#e3c47e', raised: '#faf7ef', composer: '#fbf9f3', stage: 40, panel: 84 }
+    dark: { ...SERIF_FACE, ground: '#070b1a', tint: '#2b3f9c', accent: '#d4af5f', on: '#070b1a', inkLight: '#8a6a24', inkDark: '#e3c47e', raised: '#101833', composer: '#0d1430', stage: 60, panel: 84 },
+    light: { ...SERIF_FACE, ground: '#f3efe4', tint: '#8a6a24', accent: '#8a6a24', on: '#faf7ef', inkLight: '#8a6a24', inkDark: '#e3c47e', raised: '#faf7ef', composer: '#fbf9f3', stage: 62, panel: 84 }
   },
   'maia-astrolabe': {
-    dark: { ...SERIF_FACE, ground: '#0f1219', tint: '#6b5426', accent: '#c9a35a', on: '#0f1219', inkLight: '#7a5a1e', inkDark: '#dcbc7c', raised: '#1a202c', composer: '#171c27', stage: 38, panel: 86 },
-    light: { ...SERIF_FACE, ground: '#efe6d2', tint: '#7a5a1e', accent: '#7a5a1e', on: '#f6efdf', inkLight: '#7a5a1e', inkDark: '#dcbc7c', raised: '#f6efdf', composer: '#f8f2e5', stage: 40, panel: 86 }
+    dark: { ...SERIF_FACE, ground: '#0f1219', tint: '#6b5426', accent: '#c9a35a', on: '#0f1219', inkLight: '#7a5a1e', inkDark: '#dcbc7c', raised: '#1a202c', composer: '#171c27', stage: 60, panel: 86 },
+    light: { ...SERIF_FACE, ground: '#efe6d2', tint: '#7a5a1e', accent: '#7a5a1e', on: '#f6efdf', inkLight: '#7a5a1e', inkDark: '#dcbc7c', raised: '#f6efdf', composer: '#f8f2e5', stage: 62, panel: 86 }
   }
 }
 

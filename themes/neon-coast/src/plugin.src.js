@@ -433,6 +433,13 @@ ${portal(name)} :is([data-contrib-shell], [data-slot='sidebar-wrapper'], [data-o
   background-color: transparent;
 }
 ${portal(name)} [data-slot='composer-dock'][data-redesigned-composer]::before { background: none; }
+/* Frosted panels: the chat zones (one card per pane), side panes and the sidebar blur the scene
+   behind them, so the reading surface stays calm while the scene still glows through. */
+${portal(name)} :is([data-tree-group][data-window-top]:not([data-zone-pane='sessions']), [data-slot='sidebar'],
+  [data-overlay-surface][data-page-surface]) {
+  -webkit-backdrop-filter: blur(var(--theme-frost, 18px)) saturate(1.2);
+  backdrop-filter: blur(var(--theme-frost, 18px)) saturate(1.2);
+}
 /* Window Glass makes <body> the window's one painter, which would cover the scene: the scene is
    the window here, so body stands down while the theme is on. */
 ${portal(name)} body { background: transparent; }
@@ -575,12 +582,12 @@ const THEMES = [
 ]
 
 const COAST_FACES = {
-  dark: { display: DISPLAY, ground: '#0d0820', tint: '#7b2cff', accent: '#ff3ea5', on: '#0d0820', inkLight: '#d12a73', inkDark: '#ff7cc4', raised: '#1a1036', composer: '#170d30', stage: 38, panel: 82 },
-  light: { display: DISPLAY, ground: '#fff4ea', tint: '#19a9b8', accent: '#d12a73', on: '#ffffff', inkLight: '#d12a73', inkDark: '#ff7cc4', raised: '#ffffff', composer: '#ffffff', stage: 40, panel: 80 }
+  dark: { display: DISPLAY, ground: '#0d0820', tint: '#7b2cff', accent: '#ff3ea5', on: '#0d0820', inkLight: '#d12a73', inkDark: '#ff7cc4', raised: '#1a1036', composer: '#170d30', stage: 60, panel: 82 },
+  light: { display: DISPLAY, ground: '#fff4ea', tint: '#19a9b8', accent: '#d12a73', on: '#ffffff', inkLight: '#d12a73', inkDark: '#ff7cc4', raised: '#ffffff', composer: '#ffffff', stage: 62, panel: 80 }
 }
 const SUNSET_FACES = {
-  dark: { display: DISPLAY, ground: '#1a0f2e', tint: '#a03a8a', accent: '#ff9e5e', on: '#1a0f2e', inkLight: '#c2410c', inkDark: '#ffb27f', raised: '#2a1843', composer: '#24153c', stage: 38, panel: 84 },
-  light: { display: DISPLAY, ground: '#fff0d9', tint: '#f0703a', accent: '#c2410c', on: '#fffaf1', inkLight: '#c2410c', inkDark: '#ffb27f', raised: '#fffaf1', composer: '#fffaf1', stage: 40, panel: 80 }
+  dark: { display: DISPLAY, ground: '#1a0f2e', tint: '#a03a8a', accent: '#ff9e5e', on: '#1a0f2e', inkLight: '#c2410c', inkDark: '#ffb27f', raised: '#2a1843', composer: '#24153c', stage: 60, panel: 84 },
+  light: { display: DISPLAY, ground: '#fff0d9', tint: '#f0703a', accent: '#c2410c', on: '#fffaf1', inkLight: '#c2410c', inkDark: '#ffb27f', raised: '#fffaf1', composer: '#fffaf1', stage: 62, panel: 80 }
 }
 const FACES = {
   'neon-coast': COAST_FACES,

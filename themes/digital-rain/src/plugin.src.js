@@ -302,6 +302,13 @@ ${portal(name)} :is([data-contrib-shell], [data-slot='sidebar-wrapper'], [data-o
   background-color: transparent;
 }
 ${portal(name)} [data-slot='composer-dock'][data-redesigned-composer]::before { background: none; }
+/* Frosted panels: the chat zones (one card per pane), side panes and the sidebar blur the scene
+   behind them, so the reading surface stays calm while the scene still glows through. */
+${portal(name)} :is([data-tree-group][data-window-top]:not([data-zone-pane='sessions']), [data-slot='sidebar'],
+  [data-overlay-surface][data-page-surface]) {
+  -webkit-backdrop-filter: blur(var(--theme-frost, 18px)) saturate(1.2);
+  backdrop-filter: blur(var(--theme-frost, 18px)) saturate(1.2);
+}
 /* Window Glass makes <body> the window's one painter, which would cover the scene: the scene is
    the window here, so body stands down while the theme is on. */
 ${portal(name)} body { background: transparent; }
@@ -421,8 +428,8 @@ const THEMES = [
 const MONO_FACE = { display: MONO, inkLight: '#0a7a34', inkDark: '#4cf07e' }
 const FACES = {
   'digital-rain': {
-    dark: { ...MONO_FACE, ground: '#020604', tint: '#00a83a', accent: '#22e05a', on: '#020604', raised: '#07120b', composer: '#06110a', stage: 46, panel: 86 },
-    light: { ...MONO_FACE, ground: '#e9eeea', tint: '#0a7a34', accent: '#0a7a34', on: '#f8faf8', raised: '#f8faf8', composer: '#fbfdfb', stage: 40, panel: 84 }
+    dark: { ...MONO_FACE, ground: '#020604', tint: '#00a83a', accent: '#22e05a', on: '#020604', raised: '#07120b', composer: '#06110a', stage: 66, panel: 86 },
+    light: { ...MONO_FACE, ground: '#e9eeea', tint: '#0a7a34', accent: '#0a7a34', on: '#f8faf8', raised: '#f8faf8', composer: '#fbfdfb', stage: 62, panel: 84 }
   },
   ...Object.fromEntries(['paper', 'sepia', 'slate'].map(key => {
     const t = TONES[key]
@@ -430,8 +437,8 @@ const FACES = {
     const ink = { display: MONO, inkLight: t.day.accent, inkDark: t.night.accent }
 
     return [name, {
-      dark: { ...ink, ground: t.night.bg, tint: t.night.accent, accent: t.night.accent, on: t.night.onAccent, raised: t.night.surface2, composer: t.msg.nightCard, stage: 38, panel: 88 },
-      light: { ...ink, ground: t.day.bg, tint: t.day.accent, accent: t.day.accent, on: t.day.onAccent, raised: t.day.surface2, composer: t.msg.dayCard, stage: 40, panel: 86 }
+      dark: { ...ink, ground: t.night.bg, tint: t.night.accent, accent: t.night.accent, on: t.night.onAccent, raised: t.night.surface2, composer: t.msg.nightCard, stage: 60, panel: 88 },
+      light: { ...ink, ground: t.day.bg, tint: t.day.accent, accent: t.day.accent, on: t.day.onAccent, raised: t.day.surface2, composer: t.msg.dayCard, stage: 62, panel: 86 }
     }]
   }))
 }
