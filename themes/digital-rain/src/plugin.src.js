@@ -307,8 +307,9 @@ ${portal(name)} [data-slot='composer-dock'][data-redesigned-composer]::before { 
 /* Frosted cards: each reply and each prompt sits on its own frosted card, so the scene shows between
    and around messages but never behind the words. The sidebar and pages are frosted panels. */
 ${portal(name)} [data-slot='aui_assistant-message-content'] {
-  margin-inline: -1rem;
-  padding: 0.75rem 1rem;
+  box-sizing: border-box;
+  margin-inline: 0;
+  padding: 0.875rem 1.125rem;
   border-radius: 0.875rem;
   background: var(--theme-frost-fill);
   box-shadow: inset 0 0 0 1px var(--theme-frost-edge);
